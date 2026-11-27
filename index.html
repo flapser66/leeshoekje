@@ -31,6 +31,10 @@
       </div>
     </div>
     <div class="lib-actions">
+      <button class="btn ghost" id="btn-discover">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+        <span>Ontdekken</span>
+      </button>
       <button class="icon-btn" id="btn-lib-settings" aria-label="Over en opslag" title="Over en opslag">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
@@ -74,10 +78,35 @@
     <button class="btn primary big" id="btn-add-empty">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Eerste boek toevoegen</span>
     </button>
+    <p style="margin-top:14px">of</p>
+    <button class="btn ghost big" id="btn-discover-empty">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span>Gratis boeken ontdekken</span>
+    </button>
     <p class="formats" id="formats-empty"></p>
   </div>
 
   <input type="file" id="file-input" multiple hidden>
+</section>
+
+<!-- ============ ONTDEKKEN ============ -->
+<section id="discover" class="screen" aria-label="Ontdekken">
+  <header class="d-header">
+    <button class="icon-btn" id="d-back" aria-label="Terug naar boekenkast">
+      <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <h2 class="d-title-main">Ontdekken</h2>
+    <form id="d-search-form" class="search-field grow" role="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="d-search" placeholder="Zoek titel, schrijver of onderwerp" autocomplete="off" enterkeyhint="search">
+    </form>
+  </header>
+  <div class="d-filters">
+    <div class="d-cats" id="d-cats"></div>
+    <div class="tabs small d-langs" id="d-langs"></div>
+  </div>
+  <h2 class="d-heading" id="d-heading"></h2>
+  <div id="d-results"></div>
+  <p class="d-footer">Gratis boeken komen van Project Gutenberg, Internet Archive en Standard Ebooks. Dit zijn boeken waarvan het auteursrecht is verlopen, of die de makers zelf gratis delen.</p>
 </section>
 
 <!-- ============ LEZER ============ -->

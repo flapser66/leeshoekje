@@ -1,13 +1,13 @@
 // Service worker: zorgt dat de app ook zonder internet werkt.
 // Boeken staan hier NIET in; die staan in de opslag van de app op het apparaat.
-const VERSION = '1.0.3'
+const VERSION = '1.1.0'
 const CACHE = `jl-app-${VERSION}`
 const FONT_CACHE = 'jl-fonts'
 const INBOX = 'jl-share-inbox'
 
 const CORE = [
     './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-    'js/app.js', 'js/store.js', 'js/convert.js',
+    'js/app.js', 'js/store.js', 'js/convert.js', 'js/discover.js', 'js/config.js',
     'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png',
     'lib/mammoth.browser.min.js',
     ...['view.js', 'epub.js', 'epubcfi.js', 'paginator.js', 'fixed-layout.js', 'progress.js', 'overlayer.js',

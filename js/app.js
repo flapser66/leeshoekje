@@ -6,8 +6,9 @@ import {
     openBookFile, formatInfo, FriendlyError, SUPPORTED_LIST,
     formatTitle, formatAuthor, makeThumbnail, titleFromFileName,
 } from './convert.js'
+import { initDiscover } from './discover.js'
 
-const APP_VERSION = '1.0.3'
+const APP_VERSION = '1.1.0'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -270,7 +271,7 @@ $('#file-input').addEventListener('change', e => {
 })
 
 let importing = false
-async function importFiles(files) {
+async function importFiles(files, extra = null) {
     if (!files.length) return
     if (importing) return toast('Even geduld, ik ben nog bezig met toevoegen.')
     importing = true
@@ -280,7 +281,7 @@ async function importFiles(files) {
         books = await S.getAllBooks()
         for (const [i, file] of files.entries()) {
             toast(files.length > 1 ? `Bezig met toevoegen… ${i + 1} van ${files.length}` : `Bezig met toevoegen…`, { ms: 120000 })
-            try { await importOne(file); ok++ }
+            try { await importOne(file, extra); ok++ }
             catch (e) {
                 console.error(file.name, e)
                 fails.push({ name: file.name, msg: e instanceof FriendlyError ? e.message : 'Er ging iets mis bij het lezen van dit bestand.' })
@@ -298,12 +299,12 @@ async function importFiles(files) {
     } else if (ok) toast(ok === 1 ? 'Boek toegevoegd aan je boekenkast' : `${ok} boeken toegevoegd`)
 }
 
-async function importOne(file) {
-    if (books.some(b => b.fileName === file.name && b.size === file.size))
+async function importOne(file, extra = null) {
+    if (books.some(b => (b.fileName === file.name && b.size === file.size) || (extra?.sourceId && b.sourceId === extra.sourceId)))
         throw new FriendlyError('Dit boek staat al in je boekenkast.')
     const book = await openBookFile(file)
-    const title = (formatTitle(book.metadata?.title) || '').trim() || titleFromFileName(file.name)
-    const author = (formatAuthor(book.metadata?.author) || '').trim()
+    const title = (formatTitle(book.metadata?.title) || '').trim() || extra?.title || titleFromFileName(file.name)
+    const author = (formatAuthor(book.metadata?.author) || '').trim() || extra?.author || ''
     let cover = null
     try { cover = await makeThumbnail(await book.getCover?.()) } catch (e) { console.warn(e) }
     try { book.destroy?.() } catch {}
@@ -313,6 +314,7 @@ async function importOne(file) {
         id, title, author, cover, storedIn,
         fileName: file.name, size: file.size, mime: file.type, format: formatInfo(file.name).label,
         added: Date.now(), lastRead: 0, progress: 0, location: null, finished: false, chapter: '',
+        sourceId: extra?.sourceId ?? null,
     }
     await S.putBook(meta)
     books.push(meta)
@@ -571,9 +573,11 @@ async function closeReader(silent = false) {
     }
 }
 
+const popHandlers = []
 window.addEventListener('popstate', () => {
     if ($('#dialog').classList.contains('show')) closeDialog(false)
     if ($('#reader').classList.contains('active') && !history.state?.reader) closeReader()
+    for (const fn of popHandlers) fn()
 })
 function leaveReader() {
     if (history.state?.reader) history.back() // popstate sluit de lezer
@@ -1027,12 +1031,21 @@ document.addEventListener('visibilitychange', () => {
     }
 })
 
+// ================= ontdekken =================
+const discover = initDiscover({
+    showScreen, refreshLibrary, toast, openDialog, closeDialog,
+    importFiles, getBooks: () => books,
+    onPop: fn => popHandlers.push(fn),
+})
+$('#btn-discover').onclick = () => discover.open()
+$('#btn-discover-empty').onclick = () => discover.open()
+
 // ================= start =================
 async function start() {
     applyAppTheme()
     $('#formats-empty').textContent = `Ondersteund: ${SUPPORTED_LIST}.`
     await refreshLibrary()
-    if (history.state?.reader) history.replaceState(null, '')
+    if (history.state) history.replaceState(null, '')
     checkInbox()
     const devHost = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw=1')
     if ('serviceWorker' in navigator && window.isSecureContext && !devHost) {

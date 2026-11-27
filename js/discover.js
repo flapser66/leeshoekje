@@ -1,0 +1,463 @@
+// Ontdekken: gratis boeken zoeken bij Project Gutenberg, Internet Archive en
+// Standard Ebooks, en betaalde boeken doorlinken naar winkels.
+import { PROXY_URL } from './config.js'
+
+const $ = s => document.querySelector(s)
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+export const CATEGORIES = [
+    { key: 'romans', label: 'Romans & klassiekers', icon: '📚', topic: 'fiction', ia: 'subject:(fiction OR novels)', se: 'fiction' },
+    { key: 'thriller', label: 'Thriller & spanning', icon: '🔪', topic: 'suspense', ia: 'subject:(thrillers OR "suspense fiction" OR crime)', se: 'suspense' },
+    { key: 'drama', label: 'Drama & toneel', icon: '🎭', topic: 'drama', ia: 'subject:(drama OR plays OR tragedy)', se: 'drama' },
+    { key: 'geschiedenis', label: 'Geschiedenis', icon: '🏛️', topic: 'history', ia: 'subject:history', se: 'history' },
+    { key: 'middeleeuwen', label: 'Middeleeuwen', icon: '🏰', topic: 'middle ages', ia: 'subject:("middle ages" OR medieval OR chivalry OR knights)', se: 'medieval' },
+    { key: 'wapens', label: 'Wapens & harnassen', icon: '⚔️', topic: 'military', ia: 'subject:(armor OR "arms and armor" OR weapons OR swords OR "military art and science")', se: 'war' },
+    { key: 'archeologie', label: 'Archeologie', icon: '🏺', topic: 'archaeology', ia: 'subject:(archaeology OR antiquities OR excavations)', se: 'archaeology' },
+    { key: 'oorlog', label: 'Oorlog', icon: '🛡️', topic: 'war', ia: 'subject:(war OR battles OR "military history")', se: 'war' },
+    { key: 'mythologie', label: 'Mythen & sagen', icon: '🐉', topic: 'mythology', ia: 'subject:(mythology OR legends OR sagas)', se: 'mythology' },
+    { key: 'avontuur', label: 'Avontuur', icon: '🧭', topic: 'adventure', ia: 'subject:("adventure stories")', se: 'adventure' },
+    { key: 'detective', label: 'Detective', icon: '🔍', topic: 'detective', ia: 'subject:("detective and mystery stories")', se: 'mystery' },
+    { key: 'sprookjes', label: 'Sprookjes & fantasy', icon: '✨', topic: 'fairy tales', ia: 'subject:("fairy tales" OR fantasy)', se: 'fantasy' },
+    { key: 'scifi', label: 'Sciencefiction', icon: '🚀', topic: 'science fiction', ia: 'subject:("science fiction")', se: 'science fiction' },
+    { key: 'liefde', label: 'Liefde & romans', icon: '💌', topic: 'love stories', ia: 'subject:("love stories" OR romance)', se: 'romance' },
+    { key: 'horror', label: 'Griezel', icon: '👻', topic: 'horror', ia: 'subject:("horror tales" OR "ghost stories")', se: 'horror' },
+    { key: 'kinderen', label: 'Kinderboeken', icon: '🧸', topic: 'children', ia: 'subject:("juvenile fiction" OR "children\'s stories")', se: 'children' },
+    { key: 'poezie', label: 'Poëzie', icon: '🪶', topic: 'poetry', ia: 'subject:poetry', se: 'poetry' },
+    { key: 'filosofie', label: 'Filosofie', icon: '🤔', topic: 'philosophy', ia: 'subject:philosophy', se: 'philosophy' },
+    { key: 'religie', label: 'Religie', icon: '🕯️', topic: 'religion', ia: 'subject:(religion OR bible OR theology)', se: 'spirituality' },
+    { key: 'natuur', label: 'Natuur & wetenschap', icon: '🔭', topic: 'science', ia: 'subject:(science OR "natural history" OR astronomy)', se: 'science' },
+    { key: 'kunst', label: 'Kunst', icon: '🎨', topic: 'art', ia: 'subject:(art OR painting OR architecture)', se: 'art' },
+    { key: 'reizen', label: 'Reizen', icon: '🗺️', topic: 'travel', ia: 'subject:(travel OR voyages)', se: 'travel' },
+    { key: 'biografie', label: 'Biografieën', icon: '👤', topic: 'biography', ia: 'subject:biography', se: 'biography' },
+    { key: 'humor', label: 'Humor', icon: '😄', topic: 'humor', ia: 'subject:(humor OR wit)', se: 'comedy' },
+    { key: 'koken', label: 'Koken', icon: '🍲', topic: 'cookery', ia: 'subject:(cookery OR cooking)', se: 'cooking' },
+]
+
+const LANGS = [
+    { key: '', label: 'Alle talen', g: '', ia: '' },
+    { key: 'nl', label: 'Nederlands', g: 'nl', ia: 'language:(dut OR Dutch OR nl)' },
+    { key: 'en', label: 'Engels', g: 'en', ia: 'language:(eng OR English OR en)' },
+    { key: 'de', label: 'Duits', g: 'de', ia: 'language:(ger OR German OR de)' },
+    { key: 'fr', label: 'Frans', g: 'fr', ia: 'language:(fre OR French OR fr)' },
+]
+
+const SOURCES = {
+    gutenberg: { label: 'Project Gutenberg', note: 'Klassiekers als e-book, met plaatjes waar het boek ze heeft' },
+    archive: { label: 'Internet Archive', note: 'Ingescande oude boeken: vaak veel afbeeldingen, meestal als PDF' },
+    standard: { label: 'Standard Ebooks', note: 'Prachtig verzorgde klassiekers (Engels)' },
+}
+
+// ---------- ophalen ----------
+const proxied = url => PROXY_URL ? `${PROXY_URL}?url=${encodeURIComponent(url)}` : null
+
+async function getJSON(url, { viaProxy = false, timeout = 20000 } = {}) {
+    const ctrl = new AbortController()
+    const t = setTimeout(() => ctrl.abort(), timeout)
+    try {
+        const res = await fetch(viaProxy && PROXY_URL ? proxied(url) : url, { signal: ctrl.signal })
+        if (!res.ok) throw new Error(`${res.status}`)
+        return await res.json()
+    } finally { clearTimeout(t) }
+}
+async function getText(url, { viaProxy = false, timeout = 20000 } = {}) {
+    const ctrl = new AbortController()
+    const t = setTimeout(() => ctrl.abort(), timeout)
+    try {
+        const res = await fetch(viaProxy && PROXY_URL ? proxied(url) : url, { signal: ctrl.signal })
+        if (!res.ok) throw new Error(`${res.status}`)
+        return await res.text()
+    } finally { clearTimeout(t) }
+}
+
+// Haalt een boekbestand op: eerst direct, anders via het doorgeefluik.
+export class NeedsBrowserDownload extends Error {}
+export async function downloadBookFile(url, fileName, onProgress) {
+    const attempts = [url]
+    if (PROXY_URL) attempts.push(proxied(url))
+    let lastErr
+    for (const u of attempts) {
+        try {
+            const res = await fetch(u)
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            if (/text\/html|xhtml/i.test(res.headers.get('Content-Type') || '')) throw new Error('kreeg een webpagina in plaats van een boek')
+            const total = +res.headers.get('Content-Length') || 0
+            if (!res.body || !total || !onProgress) {
+                const blob = await res.blob()
+                return new File([blob], fileName, { type: blob.type })
+            }
+            const reader = res.body.getReader()
+            const chunks = []
+            let got = 0
+            for (;;) {
+                const { done, value } = await reader.read()
+                if (done) break
+                chunks.push(value); got += value.length
+                onProgress(got / total)
+            }
+            return new File(chunks, fileName, { type: res.headers.get('Content-Type') || '' })
+        } catch (e) { lastErr = e }
+    }
+    console.warn('Download mislukt', lastErr)
+    throw new NeedsBrowserDownload(lastErr?.message || 'download geblokkeerd')
+}
+
+// ---------- Project Gutenberg (via Gutendex) ----------
+async function searchGutenberg({ query, cat, lang, page = 1 }) {
+    const p = new URLSearchParams()
+    if (query) p.set('search', query)
+    if (cat) p.set('topic', cat.topic)
+    if (lang?.g) p.set('languages', lang.g)
+    p.set('page', page)
+    const url = `https://gutendex.com/books/?${p}`
+    let data
+    try { data = await getJSON(url, { timeout: 15000 }) }
+    catch (e) {
+        if (!PROXY_URL) throw e
+        data = await getJSON(url, { viaProxy: true, timeout: 20000 })
+    }
+    const items = (data.results ?? []).map(b => {
+        const f = b.formats ?? {}
+        const epub = f['application/epub+zip'] ?? null
+        const author = (b.authors ?? []).map(a => a.name.split(', ').reverse().join(' ')).join(', ')
+        return {
+            source: 'gutenberg', id: `gutenberg:${b.id}`, title: b.title, author,
+            year: b.authors?.[0]?.death_year ? `† ${b.authors[0].death_year}` : '',
+            cover: f['image/jpeg'] ?? null,
+            subjects: [...(b.bookshelves ?? []), ...(b.subjects ?? [])].map(s => s.replace(/^Browsing: /, '')).slice(0, 6),
+            language: (b.languages ?? []).join(', '),
+            downloads: b.download_count,
+            page: `https://www.gutenberg.org/ebooks/${b.id}`,
+            file: epub ? { url: epub, name: `${b.title.slice(0, 80)}.epub`, format: 'EPUB' } : null,
+        }
+    })
+    return { items, more: !!data.next, total: data.count }
+}
+
+// ---------- Internet Archive ----------
+const IA_LIBRARIES = ['americana', 'toronto', 'europeanlibraries', 'library_of_congress', 'cdl',
+    'biodiversity', 'university_of_illinois_urbana-champaign', 'bostonpubliclibrary', 'smithsonian',
+    'metropolitanmuseumofart-gallery', 'getty_research_library', 'blc', 'nypl']
+async function searchArchive({ query, cat, lang, page = 1 }) {
+    const parts = []
+    if (query) parts.push(`(${query})`)
+    if (cat) parts.push(cat.ia)
+    if (lang?.ia) parts.push(lang.ia)
+    // Alleen ingescande boeken van echte bibliotheken, uitgegeven vóór 1931:
+    // die zijn rechtenvrij. Uploads van gebruikers (soms illegaal) vallen zo af.
+    parts.push('mediatype:texts', `collection:(${IA_LIBRARIES.join(' OR ')})`, 'year:[1400 TO 1930]',
+        '-collection:inlibrary', '-collection:printdisabled', '-collection:lendinglibrary',
+        '-access-restricted-item:true', 'format:(PDF OR EPUB)')
+    const p = new URLSearchParams({ q: parts.join(' AND '), rows: '24', page: String(page), output: 'json', 'sort[]': 'downloads desc' })
+    for (const f of ['identifier', 'title', 'creator', 'year', 'downloads', 'subject', 'language']) p.append('fl[]', f)
+    const data = await getJSON(`https://archive.org/advancedsearch.php?${p}`)
+    const docs = data.response?.docs ?? []
+    const items = docs.map(d => ({
+        source: 'archive', id: `archive:${d.identifier}`, identifier: d.identifier,
+        title: Array.isArray(d.title) ? d.title[0] : d.title,
+        author: Array.isArray(d.creator) ? d.creator.slice(0, 2).join(', ') : (d.creator ?? ''),
+        year: d.year ?? '',
+        cover: `https://archive.org/services/img/${d.identifier}`,
+        subjects: (Array.isArray(d.subject) ? d.subject : d.subject ? [d.subject] : []).slice(0, 6),
+        language: Array.isArray(d.language) ? d.language.join(', ') : (d.language ?? ''),
+        downloads: d.downloads,
+        page: `https://archive.org/details/${d.identifier}`,
+        file: null, // wordt opgehaald bij openen
+    }))
+    const total = data.response?.numFound ?? 0
+    return { items, more: page * 24 < total, total }
+}
+
+async function resolveArchiveFile(item) {
+    if (item.file) return item.file
+    const data = await getJSON(`https://archive.org/metadata/${item.identifier}/files`)
+    const files = data.result ?? []
+    // De PDF is de echte scan met alle afbeeldingen; de EPUB is automatisch
+    // uit tekstherkenning gemaakt en mist vaak de plaatjes.
+    const pick = files.find(f => f.format === 'Text PDF')
+        ?? files.find(f => /\.pdf$/i.test(f.name) && !/encrypted|_lcp/i.test(f.name))
+        ?? files.find(f => /\.epub$/i.test(f.name) && !/encrypted|_lcp/i.test(f.name))
+    if (!pick) return null
+    const format = /\.epub$/i.test(pick.name) ? 'EPUB' : 'PDF'
+    item.file = {
+        url: `https://archive.org/download/${item.identifier}/${encodeURIComponent(pick.name).replace(/%2F/g, '/')}`,
+        name: pick.name.split('/').pop(), format, size: +pick.size || 0,
+    }
+    return item.file
+}
+
+// ---------- Standard Ebooks ----------
+async function searchStandard({ query, cat, lang, page = 1 }) {
+    if (lang?.key && lang.key !== 'en') return { items: [], more: false, total: 0 }
+    const q = [query, cat?.se].filter(Boolean).join(' ')
+    const p = new URLSearchParams({ view: 'list', 'per-page': '24', page: String(page) })
+    if (q) p.set('query', q)
+    else p.set('sort', 'popularity')
+    const html = await getText(`https://standardebooks.org/ebooks?${p}`)
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const items = []
+    for (const li of doc.querySelectorAll('li[typeof="schema:Book"]')) {
+        if (li.querySelector('.placeholder-cover')) continue // nog niet uitgegeven
+        const path = li.getAttribute('about')
+        if (!path?.startsWith('/ebooks/')) continue
+        const title = li.querySelector('[property="schema:name"]')?.textContent?.trim() ?? ''
+        const author = [...li.querySelectorAll('.author a')].map(a => a.textContent.trim()).join(', ')
+        const img = li.querySelector('img')?.getAttribute('src')
+        const slug = path.replace(/^\/ebooks\//, '').replace(/\//g, '_')
+        items.push({
+            source: 'standard', id: `standard:${path}`, title, author, year: '',
+            cover: img ? `https://standardebooks.org${img}` : null,
+            subjects: [], language: 'Engels', downloads: 0,
+            page: `https://standardebooks.org${path}`,
+            file: { url: `https://standardebooks.org${path}/downloads/${slug}.epub?source=download`, name: `${title}.epub`, format: 'EPUB' },
+        })
+    }
+    const more = !!doc.querySelector('nav.pagination a[rel="next"], nav.pagination a:last-child:not([aria-disabled="true"])')
+    return { items, more, total: items.length }
+}
+
+// ---------- Open Library (te koop) ----------
+async function searchForSale({ query, cat, lang }) {
+    const q = query || cat?.topic
+    if (!q) return { items: [] }
+    const p = new URLSearchParams({ q, limit: '18', fields: 'key,title,author_name,first_publish_year,cover_i,isbn,language' })
+    if (lang?.key) p.set('language', { nl: 'dut', en: 'eng', de: 'ger', fr: 'fre' }[lang.key])
+    p.set('sort', 'new')
+    const data = await getJSON(`https://openlibrary.org/search.json?${p}`)
+    const items = (data.docs ?? []).filter(d => (d.first_publish_year ?? 0) >= 1960).map(d => ({
+        source: 'sale', id: `ol:${d.key}`, title: d.title, author: (d.author_name ?? []).slice(0, 2).join(', '),
+        year: d.first_publish_year ?? '', isbn: d.isbn?.find(i => i.length === 13) ?? d.isbn?.[0] ?? '',
+        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
+        page: `https://openlibrary.org${d.key}`,
+    }))
+    return { items }
+}
+
+const STORES = [
+    { label: 'bol.com', url: q => `https://www.bol.com/nl/nl/s/?searchtext=${encodeURIComponent(q)}` },
+    { label: 'Kobo', url: q => `https://www.kobo.com/nl/nl/search?query=${encodeURIComponent(q)}` },
+    { label: 'Tweedehands', url: q => `https://www.boekwinkeltjes.nl/s/?q=${encodeURIComponent(q)}` },
+]
+
+// ================= scherm =================
+export function initDiscover(api) {
+    const state = {
+        query: '', cat: null, lang: LANGS[0],
+        results: { gutenberg: null, archive: null, standard: null, sale: null },
+        pages: { gutenberg: 1, archive: 1, standard: 1 },
+        token: 0,
+    }
+    const screen = $('#discover')
+
+    // categorieën en talen tekenen
+    $('#d-cats').innerHTML = CATEGORIES.map(c =>
+        `<button class="cat" data-cat="${c.key}"><span class="cat-icon">${c.icon}</span><span>${esc(c.label)}</span></button>`).join('')
+    $('#d-langs').innerHTML = LANGS.map(l => `<button data-lang="${l.key}" class="${l.key ? '' : 'active'}">${esc(l.label)}</button>`).join('')
+
+    const open = () => {
+        api.showScreen('discover')
+        if (!state.results.gutenberg && !state.query && !state.cat) run()
+        if (history.state?.discover !== true) history.pushState({ discover: true }, '')
+    }
+    const close = () => { api.showScreen('library'); api.refreshLibrary() }
+    api.onPop(() => { if (screen.classList.contains('active') && !history.state?.discover) close() })
+    $('#d-back').onclick = () => history.state?.discover ? history.back() : close()
+
+    $('#d-search-form').addEventListener('submit', e => {
+        e.preventDefault()
+        state.query = $('#d-search').value.trim()
+        $('#d-search').blur()
+        run()
+    })
+    $('#d-cats').addEventListener('click', e => {
+        const key = e.target.closest('[data-cat]')?.dataset.cat
+        if (!key) return
+        state.cat = state.cat?.key === key ? null : CATEGORIES.find(c => c.key === key)
+        markFilters(); run()
+    })
+    $('#d-langs').addEventListener('click', e => {
+        const b = e.target.closest('[data-lang]')
+        if (!b) return
+        state.lang = LANGS.find(l => l.key === b.dataset.lang)
+        markFilters(); run()
+    })
+    function markFilters() {
+        for (const b of screen.querySelectorAll('[data-cat]')) b.classList.toggle('active', b.dataset.cat === state.cat?.key)
+        for (const b of screen.querySelectorAll('[data-lang]')) b.classList.toggle('active', b.dataset.lang === state.lang.key)
+    }
+
+    const SEARCHERS = { gutenberg: searchGutenberg, archive: searchArchive, standard: searchStandard }
+
+    async function run() {
+        const token = ++state.token
+        state.pages = { gutenberg: 1, archive: 1, standard: 1 }
+        state.results = { gutenberg: 'loading', archive: 'loading', standard: 'loading', sale: (state.query || state.cat) ? 'loading' : null }
+        const what = [state.query && `"${state.query}"`, state.cat?.label, state.lang.key && state.lang.label].filter(Boolean).join(' · ')
+        $('#d-heading').textContent = what ? `Resultaten: ${what}` : 'Populaire gratis boeken'
+        render()
+        const args = { query: state.query, cat: state.cat, lang: state.lang, page: 1 }
+        for (const [src, fn] of Object.entries(SEARCHERS)) {
+            fn(args).then(r => { if (token === state.token) { state.results[src] = r; render() } })
+                .catch(err => { console.warn(src, err); if (token === state.token) { state.results[src] = { error: true }; render() } })
+        }
+        if (state.results.sale) {
+            searchForSale(args).then(r => { if (token === state.token) { state.results.sale = r; render() } })
+                .catch(() => { if (token === state.token) { state.results.sale = { items: [] }; render() } })
+        }
+    }
+
+    async function loadMore(src) {
+        const token = state.token
+        const prev = state.results[src]
+        const page = ++state.pages[src]
+        prev.loadingMore = true; render()
+        try {
+            const r = await SEARCHERS[src]({ query: state.query, cat: state.cat, lang: state.lang, page })
+            if (token !== state.token) return
+            state.results[src] = { ...r, items: [...prev.items, ...r.items] }
+        } catch { prev.loadingMore = false; api.toast('Meer laden lukte niet.', { error: true }) }
+        render()
+    }
+
+    const owned = () => new Set(api.getBooks().map(b => b.sourceId).filter(Boolean))
+
+    function cardHTML(item, have) {
+        const cover = item.cover
+            ? `<img src="${esc(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'d-nocover',textContent:this.dataset.t}))" data-t="${esc(item.title.slice(0, 60))}">`
+            : `<div class="d-nocover">${esc(item.title.slice(0, 60))}</div>`
+        return `<button class="d-card" data-id="${esc(item.id)}">
+            <div class="d-cover">${cover}${have ? '<span class="badge done">In kast</span>' : ''}</div>
+            <div class="d-title">${esc(item.title)}</div>
+            <div class="d-author">${esc(item.author || item.year || '')}</div></button>`
+    }
+
+    function sectionHTML(src) {
+        const r = state.results[src]
+        const meta = SOURCES[src]
+        let body
+        if (r === 'loading') body = `<div class="d-loading">Zoeken…</div>`
+        else if (!r || r.error) body = `<div class="d-empty">${esc(meta.label)} is nu niet bereikbaar. Probeer het later nog eens.</div>`
+        else if (!r.items.length) body = `<div class="d-empty">Niets gevonden bij ${esc(meta.label)}.</div>`
+        else {
+            const have = owned()
+            body = `<div class="d-row">${r.items.map(i => cardHTML(i, have.has(i.id))).join('')}</div>
+                ${r.more ? `<button class="btn ghost d-more" data-more="${src}" ${r.loadingMore ? 'disabled' : ''}>${r.loadingMore ? 'Laden…' : 'Meer laden'}</button>` : ''}`
+        }
+        const count = r && r.total ? ` <span class="d-count">${r.total.toLocaleString('nl-NL')}</span>` : ''
+        return `<section class="d-section"><h3>${esc(meta.label)}${count}</h3><p class="d-note">${esc(meta.note)}</p>${body}</section>`
+    }
+
+    function render() {
+        const sale = state.results.sale
+        $('#d-results').innerHTML = ['gutenberg', 'archive', 'standard'].map(sectionHTML).join('') + (sale ? `
+            <section class="d-section sale"><h3>Ook te koop</h3>
+            <p class="d-note">Nieuwere boeken. Tik erop om ze bij een winkel te bekijken; je betaalt daar zelf.</p>
+            ${sale === 'loading' ? '<div class="d-loading">Zoeken…</div>'
+                : sale.items.length ? `<div class="d-row">${sale.items.map(i => cardHTML(i, false)).join('')}</div>`
+                : '<div class="d-empty">Geen nieuwere boeken gevonden.</div>'}
+            </section>` : '')
+    }
+
+    const findItem = id => {
+        for (const src of ['gutenberg', 'archive', 'standard', 'sale']) {
+            const r = state.results[src]
+            const it = r?.items?.find(i => i.id === id)
+            if (it) return it
+        }
+    }
+
+    $('#d-results').addEventListener('click', e => {
+        const more = e.target.closest('[data-more]')
+        if (more) return loadMore(more.dataset.more)
+        const card = e.target.closest('.d-card')
+        if (card) showItem(findItem(card.dataset.id))
+    })
+
+    async function showItem(item) {
+        if (!item) return
+        if (item.source === 'sale') return showSaleItem(item)
+        const have = owned().has(item.id)
+        const d = api.openDialog(`
+            <div class="detail-head">
+                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+                <div style="min-width:0">
+                    <h3>${esc(item.title)}</h3>
+                    <p style="margin:0">${esc(item.author || 'Onbekende schrijver')}</p>
+                    <dl class="detail-list">
+                        <dt>Bron</dt><dd>${esc(SOURCES[item.source].label)}</dd>
+                        ${item.year ? `<dt>Jaar</dt><dd>${esc(item.year)}</dd>` : ''}
+                        ${item.language ? `<dt>Taal</dt><dd>${esc(item.language)}</dd>` : ''}
+                        <dt>Formaat</dt><dd data-format>${item.file ? esc(item.file.format) : 'even kijken…'}</dd>
+                    </dl>
+                </div>
+            </div>
+            ${item.subjects?.length ? `<p style="font-size:.88rem">${item.subjects.map(esc).join(' · ')}</p>` : ''}
+            <div class="d-progress" hidden><div class="meter"><i style="width:0%"></i></div><span>Downloaden…</span></div>
+            <div class="actions">
+                <a class="btn ghost" href="${esc(item.page)}" target="_blank" rel="noopener">Bekijk op website</a>
+                <button class="btn primary" data-get ${have ? 'disabled' : ''}>${have ? '✓ Staat in je boekenkast' : 'In mijn boekenkast'}</button>
+            </div>`)
+        if (item.source === 'archive' && !item.file) {
+            try {
+                const f = await resolveArchiveFile(item)
+                d.querySelector('[data-format]').textContent = f ? `${f.format}${f.size ? ` · ${(f.size / 1048576).toFixed(1).replace('.', ',')} MB` : ''}` : 'geen downloadbaar bestand'
+                if (!f) d.querySelector('[data-get]').disabled = true
+            } catch {
+                d.querySelector('[data-format]').textContent = 'onbekend'
+            }
+        }
+        d.querySelector('[data-get]').onclick = () => getItem(item, d)
+    }
+
+    async function getItem(item, d) {
+        const btn = d.querySelector('[data-get]')
+        btn.disabled = true
+        const prog = d.querySelector('.d-progress')
+        let file
+        try {
+            const f = item.source === 'archive' ? await resolveArchiveFile(item) : item.file
+            if (!f) throw new Error('geen bestand')
+            prog.hidden = false
+            file = await downloadBookFile(f.url, f.name, p => {
+                prog.querySelector('i').style.width = `${Math.round(p * 100)}%`
+                prog.querySelector('span').textContent = `Downloaden… ${Math.round(p * 100)}%`
+            })
+        } catch (e) {
+            prog.hidden = true
+            if (e instanceof NeedsBrowserDownload) {
+                const f = item.file
+                d.querySelector('.actions').insertAdjacentHTML('beforebegin', `
+                    <div class="info-block"><strong>Direct ophalen lukt niet bij deze site</strong>
+                    Tik op <em>Download in browser</em>. Het boek komt in je map Downloads.
+                    Zet het daarna in je boekenkast met de <b>+</b>-knop, of op Android via <b>Delen → Leeshoekje</b>.
+                    <div style="margin-top:10px"><a class="btn primary" href="${esc(f.url)}" target="_blank" rel="noopener" download>Download in browser</a></div></div>`)
+            } else {
+                api.toast('Dit boek kon niet worden opgehaald.', { error: true })
+                btn.disabled = false
+            }
+            return
+        }
+        api.closeDialog()
+        await api.importFiles([file], { sourceId: item.id, title: item.title, author: item.author })
+        render()
+    }
+
+    function showSaleItem(item) {
+        const q = [item.title, item.author?.split(',')[0]].filter(Boolean).join(' ')
+        const d = api.openDialog(`
+            <div class="detail-head">
+                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+                <div style="min-width:0"><h3>${esc(item.title)}</h3><p style="margin:0">${esc(item.author)}</p>
+                ${item.year ? `<p style="margin:6px 0 0">Eerste uitgave: ${esc(item.year)}</p>` : ''}</div>
+            </div>
+            <div class="info-block"><strong>Dit boek is niet gratis</strong>
+                Bekijk het bij een winkel en betaal daar. Kies bij een e-book bij voorkeur een versie met
+                <em>digitaal watermerk</em>: die kun je na het downloaden in je leeshoekje zetten.
+                Boeken met <em>Adobe DRM</em> lees je in de app van de winkel.</div>
+            <div class="menu-list">${STORES.map(s => `<a class="btn ghost" style="justify-content:center;margin:4px 8px" href="${esc(s.url(q))}" target="_blank" rel="noopener">Bekijk bij ${esc(s.label)}</a>`).join('')}</div>
+            <div class="actions"><a class="btn ghost" href="${esc(item.page)}" target="_blank" rel="noopener">Meer info (Open Library)</a>
+            <button class="btn primary" data-ok>Sluiten</button></div>`)
+        d.querySelector('[data-ok]').onclick = () => api.closeDialog()
+    }
+
+    return { open }
+}
