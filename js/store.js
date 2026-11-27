@@ -98,6 +98,8 @@ export const deleteBook = async meta => {
 // ---- markeringen en bladwijzers ----
 export const getNotes = async bookId =>
     req((await store('notes')).index('bookId').getAll(bookId))
+export const getAllNotes = async () => req((await store('notes')).getAll())
+export const getNote = async id => req((await store('notes')).get(id))
 export const putNote = async note => req((await store('notes', 'readwrite')).put(note))
 export const deleteNote = async id => req((await store('notes', 'readwrite')).delete(id))
 

@@ -1,0 +1,334 @@
+// Voorlezen met de stemmen die op het apparaat zelf staan (Web Speech API).
+// Er gaat geen tekst naar internet. Hoe natuurlijk het klinkt, hangt af van de stemmen
+// op het apparaat; daarom kiezen we vanzelf de best klinkende stem die er is.
+
+export const ttsSupported = () => 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+
+// ---------- stemmen ----------
+// Oude "novelty"- en Eloquence-stemmen van Apple klinken als een robot
+const ROBOTIC = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Fred|Kathy|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/i
+
+export function voiceScore(v) {
+    let s = 0
+    const n = v.name
+    if (/premium/i.test(n)) s += 6
+    if (/enhanced|verbeterd|neural|natural|wavenet|studio/i.test(n)) s += 4
+    if (/siri/i.test(n)) s += 3
+    if (/google/i.test(n)) s += 2
+    if (!v.localService) s += 1
+    if (/compact|espeak|robot/i.test(n)) s -= 5
+    if (ROBOTIC.test(n)) s -= 10
+    return s
+}
+
+const langOf = l => String(l || '').toLowerCase().replace('_', '-').split('-')[0]
+
+export function voicesFor(lang) {
+    const want = langOf(lang) || 'nl'
+    return speechSynthesis.getVoices()
+        .filter(v => langOf(v.lang) === want)
+        .sort((a, b) => voiceScore(b) - voiceScore(a)
+            || (/-nl$/i.test(b.lang) - /-nl$/i.test(a.lang)) // Nederlands uit Nederland iets voor Vlaams
+            || a.name.localeCompare(b.name))
+}
+
+export function voicesReady() {
+    if (!ttsSupported()) return Promise.resolve([])
+    const now = speechSynthesis.getVoices()
+    if (now.length) return Promise.resolve(now)
+    return new Promise(resolve => {
+        const done = () => resolve(speechSynthesis.getVoices())
+        speechSynthesis.addEventListener('voiceschanged', done, { once: true })
+        setTimeout(done, 1500)
+    })
+}
+
+// ---------- tekst in zinnen ----------
+const BLOCK = /^(P|LI|H[1-6]|BLOCKQUOTE|DD|DT|TD|TH|PRE|FIGCAPTION|CAPTION|DIV|SECTION|ARTICLE|BODY|TR|HEADER|FOOTER|MAIN|NAV)$/
+const SKIP = 'script, style, rt, rp, noscript, svg, math'
+
+function collectSentences(doc, lang) {
+    const win = doc.defaultView
+    const blocks = []
+    const hidden = new Map()
+    const isHidden = el => {
+        if (!hidden.has(el)) {
+            const cs = win.getComputedStyle(el)
+            hidden.set(el, cs.display === 'none' || cs.visibility === 'hidden')
+        }
+        return hidden.get(el)
+    }
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+    let cur = null
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement
+        if (!parent || parent.closest(SKIP)) continue
+        let block = parent
+        while (block && !BLOCK.test(block.tagName)) block = block.parentElement
+        block ??= doc.body
+        if (isHidden(block) || isHidden(parent)) continue
+        if (!cur || cur.el !== block) { cur = { el: block, nodes: [], text: '' }; blocks.push(cur) }
+        cur.nodes.push({ node, start: cur.text.length })
+        cur.text += node.data
+    }
+
+    const seg = typeof Intl !== 'undefined' && Intl.Segmenter
+        ? new Intl.Segmenter(langOf(lang) || 'nl', { granularity: 'sentence' }) : null
+    const out = []
+    for (const b of blocks) {
+        if (!b.text.trim()) continue
+        const pieces = seg
+            ? [...seg.segment(b.text)].map(s => ({ start: s.index, end: s.index + s.segment.length }))
+            : [...b.text.matchAll(/[^.!?…]+[.!?…]*["'”’»)]*\s*/g)].map(m => ({ start: m.index, end: m.index + m[0].length }))
+        for (const p of pieces) {
+            // heel lange zinnen opknippen bij een komma: sommige browsers stoppen anders halverwege
+            for (const part of splitLong(b.text, p.start, p.end)) {
+                const text = b.text.slice(part.start, part.end)
+                if (/[\p{L}\p{N}]/u.test(text)) out.push({ block: b, start: part.start, end: part.end, text: text.replace(/\s+/g, ' ').trim() })
+            }
+        }
+    }
+    return out
+}
+
+function splitLong(text, start, end, max = 280) {
+    const parts = []
+    while (end - start > max) {
+        const slice = text.slice(start, start + max)
+        const cut = Math.max(slice.lastIndexOf(', '), slice.lastIndexOf('; '), slice.lastIndexOf(': '), slice.lastIndexOf(' – '))
+        const at = cut > 60 ? start + cut + 1 : (() => { const sp = slice.lastIndexOf(' '); return sp > 60 ? start + sp : start + max })()
+        parts.push({ start, end: at })
+        start = at
+    }
+    parts.push({ start, end })
+    return parts
+}
+
+function rangeFor(doc, item) {
+    const { nodes } = item.block
+    const find = off => {
+        for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i].start <= off) return { node: nodes[i].node, offset: Math.min(off - nodes[i].start, nodes[i].node.length) }
+        return { node: nodes[0].node, offset: 0 }
+    }
+    // spaties aan het begin overslaan, zodat de pagina klopt
+    let s = item.start
+    const full = item.block.text
+    while (s < item.end && /\s/.test(full[s])) s++
+    const a = find(s), b = find(item.end)
+    const r = doc.createRange()
+    r.setStart(a.node, a.offset)
+    r.setEnd(b.node, b.offset)
+    return r
+}
+
+const inRange = (range, node, offset) => {
+    try { return range.comparePoint(node, offset) } catch { return null }
+}
+
+// ---------- de voorlezer ----------
+export class ReadAloud {
+    constructor({ view, lang, getLocation, settings, onState }) {
+        this.view = view
+        this.lang = lang || 'nl'
+        this.getLocation = getLocation
+        this.settings = settings
+        this.onState = onState
+        this.items = []
+        this.i = 0
+        this.doc = null
+        this.playing = false
+        this.active = false
+        this.token = 0
+        this.selfTurnUntil = 0
+        this.wakeLock = null
+        this.onVisible = () => { if (document.visibilityState === 'visible' && this.playing) this.#lockScreen() }
+        document.addEventListener('visibilitychange', this.onVisible)
+    }
+
+    get voice() {
+        const list = voicesFor(this.lang)
+        const chosen = this.settings.ttsVoices?.[langOf(this.lang)]
+        return list.find(v => v.voiceURI === chosen) ?? list[0] ?? null
+    }
+
+    #emit() { this.onState?.({ active: this.active, playing: this.playing }) }
+
+    async #lockScreen() {
+        try { this.wakeLock = await navigator.wakeLock?.request('screen') } catch {}
+    }
+    #unlockScreen() {
+        try { this.wakeLock?.release() } catch {}
+        this.wakeLock = null
+    }
+
+    #load() {
+        const c = this.view.renderer?.getContents?.()?.[0]
+        if (!c?.doc) return false
+        this.doc = c.doc
+        this.sectionIndex = c.index
+        this.items = collectSentences(c.doc, this.lang)
+        return true
+    }
+
+    // begin bij de eerste zin die op de huidige bladzijde begint
+    #startIndexFromLocation() {
+        const range = this.getLocation()?.range
+        if (!range || range.startContainer?.ownerDocument !== this.doc) return 0
+        for (let i = 0; i < this.items.length; i++) {
+            const r = rangeFor(this.doc, this.items[i])
+            if (inRange(range, r.startContainer, r.startOffset) >= 0) return i
+            if (inRange(range, r.endContainer, r.endOffset) >= 0 && i === this.items.length - 1) return i
+        }
+        return 0
+    }
+
+    async start() {
+        if (!ttsSupported()) return false
+        await voicesReady()
+        if (!this.#load()) return false
+        this.i = this.#startIndexFromLocation()
+        this.active = true
+        this.playing = true
+        this.#lockScreen()
+        this.#emit()
+        this.#speak()
+        return true
+    }
+
+    pause() {
+        if (!this.active) return
+        this.playing = false
+        this.token++
+        speechSynthesis.cancel()
+        this.#unlockScreen()
+        this.#emit()
+    }
+
+    resume() {
+        if (!this.active) return this.start()
+        this.playing = true
+        this.#lockScreen()
+        this.#emit()
+        this.#speak()
+    }
+
+    toggle() { this.playing ? this.pause() : this.resume() }
+
+    stop() {
+        this.token++
+        this.playing = false
+        this.active = false
+        try { speechSynthesis.cancel() } catch {}
+        this.#clearHighlight()
+        this.#unlockScreen()
+        this.#emit()
+    }
+
+    destroy() {
+        this.stop()
+        document.removeEventListener('visibilitychange', this.onVisible)
+    }
+
+    skip(dir) {
+        if (!this.active) return
+        this.i = Math.max(0, Math.min(this.items.length - 1, this.i + dir))
+        if (this.playing) { this.token++; speechSynthesis.cancel(); this.#speak() }
+        else this.#show(this.items[this.i])
+    }
+
+    // stem of snelheid veranderd: de huidige zin opnieuw beginnen
+    refresh() {
+        if (this.active && this.playing) { this.token++; speechSynthesis.cancel(); this.#speak() }
+    }
+
+    // de lezer heeft zelf gebladerd: verder vanaf die bladzijde
+    onRelocate() {
+        if (!this.active || Date.now() < this.selfTurnUntil) return
+        const loc = this.getLocation()
+        const item = this.items[this.i]
+        const c = this.view.renderer?.getContents?.()?.[0]
+        if (c?.doc && c.doc !== this.doc) return this.#restartHere()
+        if (!item || !loc?.range) return
+        const r = rangeFor(this.doc, item)
+        if (inRange(loc.range, r.startContainer, r.startOffset) !== 0) this.#restartHere()
+    }
+
+    #restartHere() {
+        const wasPlaying = this.playing
+        this.token++
+        speechSynthesis.cancel()
+        if (!this.#load()) return this.stop()
+        this.i = this.#startIndexFromLocation()
+        if (wasPlaying) this.#speak()
+        else this.#show(this.items[this.i])
+    }
+
+    async #nextSection() {
+        const before = this.sectionIndex
+        this.selfTurnUntil = Date.now() + 3000
+        try { await this.view.renderer.nextSection() } catch {}
+        const c = this.view.renderer?.getContents?.()?.[0]
+        if (!c || c.index === before) { this.stop(); this.onState?.({ active: false, playing: false, ended: true }); return }
+        this.#load()
+        this.i = 0
+        this.#speak()
+    }
+
+    async #show(item) {
+        if (!item) return
+        const r = rangeFor(this.doc, item)
+        this.#highlight(r)
+        const loc = this.getLocation()
+        const visible = loc?.range && loc.range.startContainer?.ownerDocument === this.doc
+            && inRange(loc.range, r.startContainer, r.startOffset) === 0
+        if (!visible) {
+            this.selfTurnUntil = Date.now() + 1500
+            try { await this.view.renderer.scrollToAnchor(r) } catch {}
+            this.selfTurnUntil = Date.now() + 400
+        }
+    }
+
+    #speak() {
+        if (!this.playing) return
+        if (this.i >= this.items.length) return this.#nextSection()
+        const token = ++this.token
+        const item = this.items[this.i]
+        this.#show(item)
+        const u = new SpeechSynthesisUtterance(item.text)
+        const v = this.voice
+        if (v) { u.voice = v; u.lang = v.lang } else u.lang = this.lang
+        u.rate = this.settings.ttsRate || 1
+        u.onend = () => {
+            if (token !== this.token || !this.playing) return
+            this.i++
+            this.#speak()
+        }
+        u.onerror = e => {
+            if (token !== this.token || e.error === 'interrupted' || e.error === 'canceled') return
+            console.warn('voorlezen', e.error)
+            if (e.error === 'not-allowed') { this.pause(); return }
+            this.i++
+            setTimeout(() => token === this.token && this.#speak(), 200)
+        }
+        // Chrome blijft soms hangen als er nog iets in de wachtrij staat
+        if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel()
+        speechSynthesis.speak(u)
+    }
+
+    #highlight(range) {
+        const win = this.doc?.defaultView
+        try { if (win?.CSS?.highlights && win.Highlight) win.CSS.highlights.set('jl-tts', new win.Highlight(range)) } catch {}
+    }
+    #clearHighlight() {
+        try { this.doc?.defaultView?.CSS?.highlights?.delete('jl-tts') } catch {}
+    }
+}
+
+// Een stem even laten horen
+export function sampleVoice(voice, rate, text) {
+    speechSynthesis.cancel()
+    const u = new SpeechSynthesisUtterance(text)
+    if (voice) { u.voice = voice; u.lang = voice.lang }
+    u.rate = rate || 1
+    speechSynthesis.speak(u)
+}

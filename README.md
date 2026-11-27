@@ -12,6 +12,10 @@ Een eigen e-reader die in de browser draait en die je als app op je tablet zet (
 - Thema's (Dag, Papier, Sepia, Nacht, E-ink met verversflits; de eigen kleuren van het boek blijven) en Papiergevoel (korrel, zachte randen en een boekrug tussen twee bladzijden), lettertypes, lettergrootte, regelafstand, marges, uitvullen
 - Bladzijden of scrollen, twee kolommen in liggende stand
 - Leeslicht: warmte en dimmen
+- 's Avonds vanzelf het thema Nacht, tussen tijden die je zelf kiest
+- Voorlezen met de stemmen van je apparaat: de zin die wordt voorgelezen licht op, en de app bladert vanzelf door. Er gaat geen tekst naar internet.
+- Betekenis van een woord: selecteer een woord en tik op *Betekenis* (WikiWoordenboek, alleen het woord gaat naar internet)
+- Reservekopie: boeken, markeringen, notities en leesplek in één bestand, om terug te zetten of over te zetten naar een ander apparaat
 - Voortgang in procenten en de resterende leestijd per hoofdstuk
 - Werkt offline zodra hij één keer geladen is
 - Android: boeken via **Delen → Leeshoekje** naar de app sturen (als de app geïnstalleerd is)

@@ -86,6 +86,7 @@
   </div>
 
   <input type="file" id="file-input" multiple hidden>
+  <input type="file" id="restore-input" accept=".zip,application/zip" hidden>
 </section>
 
 <!-- ============ ONTDEKKEN ============ -->
@@ -141,6 +142,9 @@
     </button>
     <button class="icon-btn" id="r-btn-bookmark" aria-label="Bladwijzer">
       <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+    </button>
+    <button class="icon-btn" id="r-btn-tts" aria-label="Voorlezen" title="Voorlezen">
+      <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
     </button>
     <button class="icon-btn" id="r-btn-style" aria-label="Lettertype en weergave">
       <span class="aa">Aa</span>
@@ -199,6 +203,10 @@
         <button data-v="eink" class="chip theme-eink">E-ink</button>
       </div>
       <label class="toggle eink-only"><input type="checkbox" id="set-einkFlash"><span>Verversflits (zoals een echte e-reader)</span></label>
+      <div class="autonight-row">
+        <label class="toggle"><input type="checkbox" id="set-autoNight"><span>'s Avonds vanzelf Nacht</span></label>
+        <span class="autonight-times">van <input type="time" id="set-nightFrom"> tot <input type="time" id="set-nightTo"></span>
+      </div>
     </div>
     <div class="setting">
       <div class="setting-label">Papiergevoel</div>
@@ -245,6 +253,10 @@
         <button data-v="1" class="chip">Altijd één kolom</button>
       </div>
     </div>
+    <div class="setting-sep">Voorlezen</div>
+    <div class="setting">
+      <button class="btn ghost" id="set-voice">Stem en snelheid kiezen</button>
+    </div>
     <div class="setting-sep">Leeslicht</div>
     <div class="setting row">
       <div class="setting-label">Warmte</div>
@@ -257,12 +269,24 @@
   </div>
 
   <!-- Selectie-menu -->
+  <div class="tts-bar" id="tts-bar" hidden>
+    <button class="icon-btn small" data-tts="prev" aria-label="Vorige zin"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
+    <button class="icon-btn tts-play" data-tts="toggle" aria-label="Pauze">
+      <svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+      <svg class="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>
+    </button>
+    <button class="icon-btn small" data-tts="next" aria-label="Volgende zin"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg></button>
+    <button class="tts-rate" data-tts="rate" aria-label="Snelheid">1×</button>
+    <button class="icon-btn small" data-tts="voice" aria-label="Stem kiezen"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></button>
+    <button class="icon-btn small" data-tts="stop" aria-label="Stoppen met voorlezen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
   <div class="sel-pop" id="sel-pop" hidden>
     <button class="dot" data-color="yellow" aria-label="Geel markeren"></button>
     <button class="dot" data-color="green" aria-label="Groen markeren"></button>
     <button class="dot" data-color="blue" aria-label="Blauw markeren"></button>
     <button class="dot" data-color="pink" aria-label="Roze markeren"></button>
     <span class="sep"></span>
+    <button class="txt" data-act="define">Betekenis</button>
     <button class="txt" data-act="note">Notitie</button>
     <button class="txt" data-act="copy">Kopieer</button>
     <button class="txt" data-act="search">Zoek</button>

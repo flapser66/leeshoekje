@@ -7,8 +7,11 @@ import {
     formatTitle, formatAuthor, makeThumbnail, titleFromFileName,
 } from './convert.js'
 import { initDiscover } from './discover.js'
+import * as Backup from './backup.js'
+import { lookup as lookupWord, wordFromSelection, OfflineError } from './dictionary.js'
+import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.6.1'
+const APP_VERSION = '1.7.0'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -18,6 +21,8 @@ const pct = f => `${Math.round((f ?? 0) * 100)}%`
 const DEFAULTS = {
     theme: 'papier', font: 'original', fontSize: 100, lineHeight: 1.5, margin: 5,
     justify: true, flow: 'paginated', columns: 'auto', warmth: 0, dim: 0, paper: 'echt', einkFlash: true,
+    autoNight: false, nightFrom: '20:00', nightTo: '07:00',
+    ttsRate: 1, ttsVoices: {},
     sort: 'recent', filter: 'all', appTheme: 'auto',
 }
 let settings = S.loadSettings(DEFAULTS)
@@ -76,7 +81,7 @@ function applyAppTheme() {
 }
 function updateThemeColor() {
     const meta = document.querySelector('meta[name="theme-color"]')
-    if ($('#reader').classList.contains('active')) meta.content = THEMES[settings.theme].bg
+    if ($('#reader').classList.contains('active')) meta.content = THEMES[readerTheme()].bg
     else meta.content = getComputedStyle(document.body).backgroundColor || '#14213d'
 }
 
@@ -276,10 +281,11 @@ async function importFiles(files, extra = null) {
     if (importing) return toast('Even geduld, ik ben nog bezig met toevoegen.')
     importing = true
     let ok = 0
-    const fails = []
+    const fails = [], backups = []
     try {
         books = await S.getAllBooks()
         for (const [i, file] of files.entries()) {
+            if (await Backup.isBackupFile(file)) { backups.push(file); continue }
             toast(files.length > 1 ? `Bezig met toevoegen… ${i + 1} van ${files.length}` : `Bezig met toevoegen…`, { ms: 120000 })
             try { await importOne(file, extra); ok++ }
             catch (e) {
@@ -289,6 +295,8 @@ async function importFiles(files, extra = null) {
         }
     } finally { importing = false }
     hideToast()
+    for (const b of backups) await restoreFromFile(b)
+    if (backups.length && !ok && !fails.length) return
     await refreshLibrary()
     if (ok) S.requestPersist()
     if (fails.length) {
@@ -379,6 +387,17 @@ $('#btn-lib-settings').onclick = async () => {
             <b>iPad:</b> tik in Safari op het deel-icoon (vierkantje met pijl) en kies <em>Zet op beginscherm</em>.<br>
             <b>Android:</b> tik in Chrome op ⋮ en kies <em>App installeren</em> of <em>Toevoegen aan startscherm</em>.
             ${installPrompt ? '<div style="margin-top:10px"><button class="btn primary" data-install>Nu installeren</button></div>' : ''}</div>`}
+        <div class="info-block"><strong>Reservekopie</strong>
+            Bewaar je boeken, markeringen, notities en leesplek in één bestand. Daarmee zet je alles terug
+            op een nieuw apparaat, of zet je je boeken over van je tablet naar je telefoon.
+            <span style="display:block;color:var(--muted);font-size:.85rem;margin-top:6px">${Backup.lastBackup()
+                ? `Laatste kopie: ${new Date(Backup.lastBackup()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })}`
+                : 'Je hebt nog geen kopie gemaakt.'}</span>
+            <div class="backup-btns">
+                <button class="btn primary" data-backup="full">Kopie maken</button>
+                <button class="btn ghost" data-backup="light">Alleen markeringen en leesplek</button>
+                <button class="btn ghost" data-restore>Kopie terugzetten</button>
+            </div></div>
         <div class="info-block"><strong>Kleuren van de boekenkast</strong>
             <div class="tabs" data-apptheme style="margin-top:6px">
                 <button data-v="auto">Automatisch</button><button data-v="light">Licht</button><button data-v="dark">Donker</button></div></div>
@@ -386,6 +405,8 @@ $('#btn-lib-settings').onclick = async () => {
             Boeken met DRM (kopieerbeveiliging) uit winkels zoals Kobo of Amazon kan geen andere app openen.</div>
         <div class="actions"><button class="btn primary" data-ok>Sluiten</button></div>`)
     d.querySelector('[data-ok]').onclick = () => closeDialog()
+    for (const btn of d.querySelectorAll('[data-backup]')) btn.onclick = () => createBackup(btn.dataset.backup === 'full')
+    d.querySelector('[data-restore]').onclick = () => $('#restore-input').click()
     d.querySelector('[data-persist]')?.addEventListener('click', async () => {
         const ok = await S.requestPersist()
         toast(ok ? 'Opslag is vastgezet' : 'Je apparaat staat het nu niet toe. Zet de app eerst op je beginscherm.', { error: !ok, ms: 4500 })
@@ -404,7 +425,68 @@ $('#btn-lib-settings').onclick = async () => {
     }
 }
 
+// ---------- reservekopie ----------
+async function createBackup(withBooks) {
+    closeDialog()
+    try {
+        toast('Kopie maken…', { ms: 120000 })
+        const { file, count, missing } = await Backup.makeBackup({
+            withBooks, appVersion: APP_VERSION,
+            onProgress: (i, n) => toast(`Kopie maken… boek ${i} van ${n}`, { ms: 120000 }),
+        })
+        hideToast()
+        const how = await Backup.saveBackupFile(file)
+        if (how === 'cancelled') return toast('Kopie niet bewaard.')
+        toast(`${how === 'shared' ? 'Kopie klaar' : 'Kopie bewaard bij je downloads'}: ${count} ${count === 1 ? 'boek' : 'boeken'}`
+            + (missing.length ? ` (${missing.length} niet gelukt)` : ''), { ms: 5000 })
+    } catch (e) {
+        console.error(e)
+        toast('De kopie maken is niet gelukt.', { error: true })
+    }
+}
+
+async function restoreFromFile(file) {
+    try {
+        toast('Kopie terugzetten…', { ms: 120000 })
+        const r = await Backup.restoreBackup(file, {
+            onProgress: (i, n) => toast(`Kopie terugzetten… ${i} van ${n}`, { ms: 120000 }),
+        })
+        hideToast()
+        await refreshLibrary()
+        S.requestPersist()
+        const lines = []
+        if (r.added) lines.push(`${r.added} ${r.added === 1 ? 'boek' : 'boeken'} teruggezet`)
+        if (r.updated) lines.push(`leesplek bijgewerkt bij ${r.updated} ${r.updated === 1 ? 'boek' : 'boeken'}`)
+        if (r.notes) lines.push(`${r.notes} ${r.notes === 1 ? 'markering of bladwijzer' : 'markeringen en bladwijzers'} toegevoegd`)
+        openDialog(`<h3>Kopie teruggezet</h3>
+            <p>${lines.length ? esc(lines.join(', ')) + '.' : 'Alles stond er al, er was niets nieuws.'}</p>
+            ${r.noFile.length ? `<div class="info-block"><strong>Niet teruggezet</strong>
+                Deze boeken zaten niet in de kopie (het was een kopie zonder boeken) en staan ook niet op dit apparaat:
+                ${esc(r.noFile.join(', '))}. Voeg ze eerst zelf toe en zet de kopie daarna nog eens terug.</div>` : ''}
+            <div class="actions"><button class="btn primary" data-ok>OK</button></div>`)
+            .querySelector('[data-ok]').onclick = () => closeDialog()
+    } catch (e) {
+        console.error(e)
+        hideToast()
+        toast(e.message?.includes('leeshoekje') ? e.message : 'Deze kopie kon niet worden teruggezet.', { error: true, ms: 5000 })
+    }
+}
+$('#restore-input').addEventListener('change', e => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (f) restoreFromFile(f)
+})
+
 // ================= lezer =================
+// 's avonds vanzelf Nacht, als dat aanstaat
+const toMinutes = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0) }
+function isNightNow(d = new Date()) {
+    const now = d.getHours() * 60 + d.getMinutes()
+    const from = toMinutes(settings.nightFrom), to = toMinutes(settings.nightTo)
+    return from <= to ? now >= from && now < to : now >= from || now < to
+}
+const readerTheme = () => settings.autoNight && isNightNow() ? 'nacht' : settings.theme
+
 const THEMES = {
     dag: { bg: '#ffffff', fg: '#1d1d1f', link: '#2a62c9' },
     papier: { bg: '#e9e1d0', fg: '#2b2620', link: '#8a4a1f' },
@@ -428,14 +510,15 @@ const HL = { yellow: '#ffd54a', green: '#7fd98a', blue: '#6cb8ff', pink: '#ff8fb
 let R = null // het geopende boek
 
 function readerCSS() {
-    const t = THEMES[settings.theme] ?? THEMES.papier
+    const theme = readerTheme()
+    const t = THEMES[theme] ?? THEMES.papier
     const f = FONTS[settings.font]
-    const forceColors = settings.theme !== 'dag'
+    const forceColors = theme !== 'dag'
     // e-ink houdt de kleuren die het boek zelf gebruikt (plaatjes, gekleurde tekst)
-    const keepColors = settings.theme === 'eink'
+    const keepColors = theme === 'eink'
     return `${FONT_IMPORT[settings.font] ?? ''}
     @namespace epub "http://www.idpf.org/2007/ops";
-    html { color-scheme: ${settings.theme === 'nacht' ? 'dark' : 'light'}; font-size: ${settings.fontSize}% !important; }
+    html { color-scheme: ${theme === 'nacht' ? 'dark' : 'light'}; font-size: ${settings.fontSize}% !important; }
     html, body { background: ${t.bg} !important; color: ${t.fg} !important; }
     ${forceColors ? `body *:not(img):not(svg):not(svg *):not(video):not(mark) { ${keepColors ? '' : 'color: inherit !important; '}background-color: transparent !important; }` : ''}
     ${f ? `body, body p, body div, body span, body li, body blockquote, body td, body th, body dd, body dt,
@@ -453,20 +536,21 @@ function readerCSS() {
     pre { white-space: pre-wrap !important; }
     aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[epub|type~="note"] { display: none; }
     ::selection { background: rgba(242, 154, 82, .4); }
-    ${settings.theme === 'eink' ? `
+    ::highlight(jl-tts) { background-color: ${theme === 'nacht' ? 'rgba(242, 154, 82, .3)' : theme === 'eink' ? 'rgba(0, 0, 0, .14)' : 'rgba(242, 154, 82, .32)'}; }
+    ${theme === 'eink' ? `
     a:link, a:visited { text-decoration: underline !important; }
     ::selection { background: rgba(0, 0, 0, .18); }` : ''}`
 }
 
 function applyReaderTheme() {
     const reader = $('#reader')
-    reader.dataset.theme = settings.theme
+    reader.dataset.theme = readerTheme()
     $('#light-warmth').style.opacity = (settings.warmth / 100) * 0.32
     $('#light-dim').style.opacity = settings.dim / 100
     updatePaper()
     const view = R?.view
     if (view) {
-        const night = settings.theme === 'nacht'
+        const night = readerTheme() === 'nacht'
         view.style.setProperty('--overlayer-highlight-opacity', night ? '.35' : '.4')
         view.style.setProperty('--overlayer-highlight-blend-mode', night ? 'normal' : 'multiply')
         $('#viewer').classList.toggle('invert', !!R.fixed && night && R.meta.format === 'PDF')
@@ -545,6 +629,7 @@ async function openReader(id) {
     }
     if (R?.view !== view) return
     R.fixed = !!view.isFixedLayout
+    $('#r-btn-tts').hidden = R.fixed || !ttsSupported()
     applyReaderSettings()
     buildTOC()
     renderNoteLists()
@@ -577,6 +662,8 @@ async function closeReader(silent = false) {
             if ((loc.fraction ?? 0) >= 0.995) changes.finished = true
             await S.updateBook(meta.id, changes)
         }
+        R.tts?.destroy()
+        updateTtsBar({ active: false })
         R = null
         try { view.close?.() } catch {}
         try { book.destroy?.() } catch {}
@@ -608,7 +695,7 @@ function einkRefresh(d) {
     if (page === einkLastPage) return
     const first = einkLastPage === null
     einkLastPage = page
-    if (first || settings.theme !== 'eink' || !settings.einkFlash) return
+    if (first || readerTheme() !== 'eink' || !settings.einkFlash) return
     if (++einkTurns % 6) return
     const f = $('#eink-flash')
     f.classList.remove('go'); void f.offsetWidth; f.classList.add('go')
@@ -620,6 +707,7 @@ function onRelocate(e) {
     einkRefresh(e.detail)
     const d = e.detail
     R.loc = d
+    R.tts?.onRelocate()
     const f = d.fraction ?? 0
     $('#r-slider').value = f
     $('#r-percent').textContent = pct(f)
@@ -649,6 +737,103 @@ $('#r-slider').addEventListener('change', e => R?.view.goToFraction(parseFloat(e
 $('#r-slider').addEventListener('input', e => { $('#r-percent').textContent = pct(parseFloat(e.target.value)) })
 $('#r-prev').onclick = () => R?.view.goLeft()
 $('#r-next').onclick = () => R?.view.goRight()
+
+// ---------- voorlezen ----------
+const bookLang = () => {
+    const l = R?.book?.metadata?.language
+    return (Array.isArray(l) ? l[0] : l) || R?.view?.renderer?.getContents?.()?.[0]?.doc?.documentElement?.lang || 'nl'
+}
+const RATES = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
+const fmtRate = r => `${String(Math.round(r * 100) / 100).replace('.', ',')}×`
+
+function updateTtsBar({ active, playing, ended }) {
+    const bar = $('#tts-bar')
+    bar.hidden = !active
+    $('#reader').classList.toggle('tts', !!active)
+    $('#r-btn-tts').classList.toggle('on', !!active)
+    bar.classList.toggle('playing', !!playing)
+    bar.querySelector('[data-tts="toggle"]').setAttribute('aria-label', playing ? 'Pauze' : 'Verder voorlezen')
+    bar.querySelector('[data-tts="rate"]').textContent = fmtRate(settings.ttsRate || 1)
+    if (ended) toast('Einde van het boek')
+}
+
+async function startReadAloud() {
+    if (!R || R.fixed) return
+    if (!ttsSupported()) return toast('Voorlezen kan niet in deze browser.', { error: true })
+    await voicesReady()
+    if (!voicesFor(bookLang()).length) return voiceDialog()
+    R.tts ??= new ReadAloud({
+        view: R.view, lang: bookLang(), getLocation: () => R?.loc, settings, onState: updateTtsBar,
+    })
+    setBars(false)
+    if (!await R.tts.start()) toast('Voorlezen lukt hier niet.', { error: true })
+}
+$('#r-btn-tts').onclick = () => R?.tts?.active ? R.tts.toggle() : startReadAloud()
+$('#tts-bar').addEventListener('click', e => {
+    const act = e.target.closest('button')?.dataset.tts
+    if (!act || !R?.tts) return
+    if (act === 'toggle') R.tts.toggle()
+    else if (act === 'prev') R.tts.skip(-1)
+    else if (act === 'next') R.tts.skip(1)
+    else if (act === 'stop') R.tts.stop()
+    else if (act === 'voice') voiceDialog()
+    else if (act === 'rate') {
+        const i = RATES.findIndex(r => r >= (settings.ttsRate || 1) - 0.001)
+        settings.ttsRate = RATES[(i + 1) % RATES.length]
+        saveSettings(); updateTtsBar(R.tts); R.tts.refresh()
+    }
+})
+
+const SAMPLE = {
+    nl: 'Het was een stille avond in het kleine dorp aan de rivier. De lantaarns brandden zacht.',
+    en: 'It was a quiet evening in the little village by the river. The lanterns glowed softly.',
+    de: 'Es war ein stiller Abend in dem kleinen Dorf am Fluss. Die Laternen leuchteten sanft.',
+    fr: 'C\'était une soirée calme dans le petit village au bord de la rivière.',
+}
+async function voiceDialog() {
+    await voicesReady()
+    const lang = R ? bookLang() : 'nl'
+    const l2 = String(lang).toLowerCase().split(/[-_]/)[0]
+    const list = ttsSupported() ? voicesFor(lang) : []
+    const chosen = settings.ttsVoices?.[l2]
+    const current = list.find(v => v.voiceURI === chosen) ?? list[0]
+    const apple = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)
+    const tips = `<div class="info-block"><strong>Mooiere stemmen downloaden (gratis)</strong>
+        ${apple ? `Op iPad en iPhone: <em>Instellingen → Toegankelijkheid → Gesproken materiaal → Stemmen → Nederlands</em>.
+            Download een stem met <b>Verbeterd</b> of <b>Premium</b> erbij, bijvoorbeeld Xander of Claire. Die klinken veel natuurlijker.
+            Sluit daarna de app helemaal af en open hem opnieuw.`
+        : `Op Android: <em>Instellingen → Systeem → Talen → Tekst-naar-spraak</em>. Kies <b>Google</b> als engine,
+            tik op het tandwiel → <em>Spraakgegevens installeren</em> → Nederlands, en kies een stem.
+            Sluit daarna de app helemaal af en open hem opnieuw.`}</div>`
+    if (!list.length) {
+        openDialog(`<h3>Geen stem gevonden</h3>
+            <p>Op dit apparaat staat nog geen stem voor de taal van dit boek${l2 ? ` (${esc(l2)})` : ''}.</p>${tips}
+            <div class="actions"><button class="btn primary" data-ok>OK</button></div>`)
+            .querySelector('[data-ok]').onclick = () => closeDialog()
+        return
+    }
+    const d = openDialog(`<h3>Voorlezen</h3>
+        <div class="setting"><div class="setting-label">Stem</div>
+            <select id="tts-voice" class="tts-select">${list.map((v, i) => `<option value="${esc(v.voiceURI)}"${v === current ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (klinkt het best)' : voiceScore(v) < 0 ? ' (klinkt robotachtig)' : ''}</option>`).join('')}</select></div>
+        <div class="setting"><div class="setting-label">Snelheid <span id="tts-rate-label">${fmtRate(settings.ttsRate || 1)}</span></div>
+            <input type="range" id="tts-rate" min="0.6" max="1.8" step="0.05" value="${settings.ttsRate || 1}"></div>
+        ${tips}
+        <div class="actions"><button class="btn ghost" data-try>Laat horen</button><button class="btn primary" data-ok>Klaar</button></div>`)
+    const pick = () => list.find(v => v.voiceURI === d.querySelector('#tts-voice').value)
+    d.querySelector('#tts-voice').onchange = () => {
+        settings.ttsVoices = { ...settings.ttsVoices, [l2]: d.querySelector('#tts-voice').value }
+        saveSettings(); R?.tts?.refresh()
+    }
+    d.querySelector('#tts-rate').oninput = e => {
+        settings.ttsRate = parseFloat(e.target.value)
+        d.querySelector('#tts-rate-label').textContent = fmtRate(settings.ttsRate)
+        saveSettings(); updateTtsBar(R?.tts ?? { active: false })
+    }
+    d.querySelector('#tts-rate').onchange = () => R?.tts?.refresh()
+    d.querySelector('[data-try]').onclick = () => { R?.tts?.pause(); sampleVoice(pick(), settings.ttsRate, SAMPLE[l2] ?? SAMPLE.en) }
+    d.querySelector('[data-ok]').onclick = () => closeDialog()
+}
+$('#set-voice').onclick = () => { closePanels(); voiceDialog() }
 
 // ---------- tikken en vegen ----------
 function setBars(show) {
@@ -742,6 +927,7 @@ function showSelPop(doc, index) {
     const bottom = frameToScreen(doc, last.left, last.bottom)
     R.sel = { doc, index, range: range.cloneRange(), text }
     const pop = $('#sel-pop')
+    pop.querySelector('[data-act="define"]').hidden = !wordFromSelection(text)
     pop.hidden = false
     const w = pop.offsetWidth, h = pop.offsetHeight
     let x = Math.min(Math.max(8, top.x - w / 2 + 40), innerWidth - w - 8)
@@ -769,6 +955,10 @@ $('#sel-pop').addEventListener('click', async e => {
         doc.getSelection().removeAllRanges(); hideSelPop()
         toast('Gekopieerd')
     }
+    if (act === 'define') {
+        doc.getSelection().removeAllRanges(); hideSelPop()
+        return showDefinition(wordFromSelection(text))
+    }
     if (act === 'search') {
         doc.getSelection().removeAllRanges(); hideSelPop()
         openDrawer('drawer-search')
@@ -776,6 +966,36 @@ $('#sel-pop').addEventListener('click', async e => {
         runSearch(text.slice(0, 100))
     }
 })
+
+// ---------- woord opzoeken ----------
+function definitionHTML(entries) {
+    return entries.map(e => `<div class="def-pos">${esc(e.pos)}</div>
+        <ol class="def-list">${e.defs.map(d => `<li>${esc(d.text)}</li>`).join('')}</ol>`).join('')
+}
+async function showDefinition(word) {
+    if (!word) return
+    const d = openDialog(`<h3 class="def-word">${esc(word)}</h3><p class="muted" data-body>Betekenis opzoeken…</p>
+        <div class="actions"><button class="btn primary" data-ok>Sluiten</button></div>`)
+    d.querySelector('[data-ok]').onclick = () => closeDialog()
+    const body = d.querySelector('[data-body]')
+    try {
+        const r = await lookupWord(word, bookLang())
+        if (!d.classList.contains('show') || !d.contains(body)) return
+        if (!r) {
+            body.outerHTML = `<p>Dit woord staat niet in het WikiWoordenboek. Misschien is het een naam, of een woord dat daar nog ontbreekt.</p>`
+            return
+        }
+        const lemma = r.lemma ? `<div class="def-lemma"><h4>${esc(r.lemma.word)}</h4>${definitionHTML(r.lemma.entries)}</div>` : ''
+        d.querySelector('.def-word').textContent = r.word
+        body.outerHTML = `<div class="def">${definitionHTML(r.entries)}${lemma}
+            <p class="def-source">Bron: <a href="${esc(r.url)}" target="_blank" rel="noopener">WikiWoordenboek</a></p></div>`
+    } catch (e) {
+        console.warn(e)
+        if (d.contains(body)) body.outerHTML = `<p>${e instanceof OfflineError
+            ? 'Voor de betekenis heb je internet nodig. Probeer het nog eens als je verbinding hebt.'
+            : 'Het opzoeken lukte nu niet. Probeer het straks nog eens.'}</p>`
+    }
+}
 
 async function addHighlight(color, withNote = false) {
     if (!R?.sel) return
@@ -839,6 +1059,7 @@ function editNote(note) {
         const changedColor = color !== note.color
         note.note = d.querySelector('textarea').value.trim()
         note.color = color
+        note.modified = Date.now()
         await S.putNote(note)
         if (changedColor && R) {
             try { await R.view.deleteAnnotation({ value: note.cfi }); await R.view.addAnnotation({ value: note.cfi, color }) } catch {}
@@ -1026,6 +1247,10 @@ function syncStyleControls() {
     for (const k of ['fontSize', 'lineHeight', 'margin', 'warmth', 'dim']) $(`#set-${k}`).value = settings[k]
     $('#set-justify').checked = settings.justify
     $('#set-einkFlash').checked = settings.einkFlash
+    $('#set-autoNight').checked = settings.autoNight
+    $('#set-nightFrom').value = settings.nightFrom
+    $('#set-nightTo').value = settings.nightTo
+    $('#sheet-style').classList.toggle('autonight', settings.autoNight)
     $('#sheet-style').classList.toggle('eink', settings.theme === 'eink')
     const disabled = !!R?.fixed
     for (const el of $$('#set-font button, #set-fontSize, #set-lineHeight, #set-margin, #set-justify, #set-flow button, #set-columns button, [data-step]'))
@@ -1046,6 +1271,17 @@ for (const k of ['fontSize', 'lineHeight', 'margin']) {
 for (const k of ['warmth', 'dim']) {
     $(`#set-${k}`).addEventListener('input', e => { settings[k] = parseFloat(e.target.value); saveSettings(); applyReaderTheme() })
 }
+$('#set-autoNight').addEventListener('change', e => { settings.autoNight = e.target.checked; saveSettings(); syncStyleControls(); applyReaderSettings() })
+for (const k of ['nightFrom', 'nightTo'])
+    $(`#set-${k}`).addEventListener('change', e => { if (e.target.value) { settings[k] = e.target.value; saveSettings(); applyReaderSettings() } })
+// elke minuut kijken of het tijd is om te wisselen
+let lastReaderTheme = null
+setInterval(() => {
+    if (!R || !$('#reader').classList.contains('active')) return
+    const t = readerTheme()
+    if (lastReaderTheme && t !== lastReaderTheme) applyReaderSettings()
+    lastReaderTheme = t
+}, 60_000)
 $('#set-einkFlash').addEventListener('change', e => { settings.einkFlash = e.target.checked; saveSettings() })
 $('#set-justify').addEventListener('change', e => { settings.justify = e.target.checked; saveSettings(); applyReaderSettings() })
 for (const b of $$('[data-step]')) {
