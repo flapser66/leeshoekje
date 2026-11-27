@@ -96,6 +96,12 @@ export async function downloadBookFile(url, fileName, onProgress) {
     // ws-export (Wikisource) beschermt zich tegen servers; daar alleen via je eigen browser.
     const noProxy = /wmcloud\.org$/.test(host)
     const attempts = PROXY_URL && !noProxy ? (blocked ? [proxied(url), url] : [url, proxied(url)]) : [url]
+    // Ligt gutenberg.org plat, dan hetzelfde boek van de officiële spiegelserver (pglaf.org) halen
+    const gid = /gutenberg\.org$/.test(host) && url.match(/\/ebooks\/(\d+)\.epub/)?.[1]
+    if (gid && PROXY_URL) {
+        attempts.push(proxied(`https://gutenberg.pglaf.org/cache/epub/${gid}/pg${gid}-images-3.epub`))
+        attempts.push(proxied(`https://gutenberg.pglaf.org/cache/epub/${gid}/pg${gid}-images.epub`))
+    }
     let lastErr
     for (const u of attempts) {
         try {
@@ -241,42 +247,48 @@ async function searchStandard({ query, cat, lang, page = 1, sort }) {
             file: { url: `https://standardebooks.org${path}/downloads/${slug}.epub?source=download`, name: `${title}.epub`, format: 'EPUB' },
         })
     }
-    const more = !!doc.querySelector('nav.pagination a[rel="next"], nav.pagination a:last-child:not([aria-disabled="true"])')
-    return { items, more, total: items.length }
+    // Alleen een echte "Volgende"-link telt: voorbij de laatste pagina stuurt de site
+    // stilletjes de laatste pagina nog eens, en dan kreeg je dubbele boeken.
+    const more = !!doc.querySelector('nav.pagination a[rel="next"][href]')
+    return { items, more, total: 0 } // de site geeft geen totaal door
 }
 
 // ---------- Wikisource ----------
+// Kranten, wetten en toespraken zijn geen boeken: die laten we weg.
+const WS_SKIP = /Jaargang|Courant|Nummer \d|Avondblad|Ochtendblad|Avondpost|Maasbode|Telegraaf|Troonrede|Verdrag|Handelsblad|Dagblad|Koerier|Tijdinghe|Wetboek|Staatsblad|Krant|wet$|Unie van/i
 async function searchWikisource({ query, cat, lang, page = 1 }) {
     const wiki = ['nl', 'en', 'de', 'fr'].includes(lang?.key) ? lang.key : 'nl'
     const words = query || (cat ? (wiki === 'nl' ? cat.label.split(/[ &]/)[0].toLowerCase() : cat.topic) : '')
-    const limit = 40
-    let data
-    if (words) {
-        const p = new URLSearchParams({ action: 'query', list: 'search', srsearch: words, srnamespace: '0', srlimit: String(limit),
-            sroffset: String((page - 1) * limit), format: 'json', origin: '*' })
-        data = await getJSON(`https://${wiki}.wikisource.org/w/api.php?${p}`)
-    } else {
-        // zonder zoekwoord: willekeurige greep uit de bibliotheek
-        const p = new URLSearchParams({ action: 'query', list: 'random', rnnamespace: '0', rnlimit: String(limit), format: 'json', origin: '*' })
-        data = await getJSON(`https://${wiki}.wikisource.org/w/api.php?${p}`)
+    // Zonder zoekwoord: werken waar afbeeldingen in staan (meestal echte boeken met illustraties)
+    const search = words || `insource:"${{ nl: 'Bestand', en: 'File', de: 'Datei', fr: 'Fichier' }[wiki]}"`
+    const limit = 50
+    const p = new URLSearchParams({ action: 'query', generator: 'search', gsrsearch: search, gsrnamespace: '0',
+        gsrlimit: String(limit), gsroffset: String((page - 1) * limit), prop: 'pageimages', piprop: 'thumbnail',
+        pithumbsize: '320', pilimit: String(limit), format: 'json', origin: '*' })
+    const data = await getJSON(`https://${wiki}.wikisource.org/w/api.php?${p}`)
+    const pages = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    // Hoofdstukken horen bij één werk; een illustratie uit een hoofdstuk wordt de omslag van dat werk.
+    const works = new Map()
+    const skipped = new Set() // een werk met deelpagina's als "Jaargang 12" is een krant of tijdschrift
+    for (const pg of pages) {
+        const main = pg.title.split('/')[0]
+        if (WS_SKIP.test(pg.title) || WS_SKIP.test(main)) { skipped.add(main); continue }
+        const w = works.get(main) ?? { main, cover: null }
+        if (!w.cover && pg.thumbnail?.source) w.cover = pg.thumbnail.source
+        works.set(main, w)
     }
-    const rows = data.query?.search ?? data.query?.random ?? []
-    const seen = new Set()
-    const items = []
-    for (const r of rows) {
-        const main = r.title.split('/')[0] // hoofdstukken horen bij één werk
-        if (seen.has(main)) continue
-        seen.add(main)
+    // werken met een afbeelding eerst
+    const list = [...works.values()].filter(w => !skipped.has(w.main)).sort((a, b) => (b.cover ? 1 : 0) - (a.cover ? 1 : 0))
+    const items = list.map(({ main, cover }) => {
         const slug = encodeURIComponent(main.replace(/ /g, '_'))
-        items.push({
+        return {
             source: 'wikisource', id: `wikisource:${wiki}:${main}`, title: main, author: '', year: '',
-            cover: null, subjects: [], language: { nl: 'Nederlands', en: 'Engels', de: 'Duits', fr: 'Frans' }[wiki],
+            cover, subjects: [], language: { nl: 'Nederlands', en: 'Engels', de: 'Duits', fr: 'Frans' }[wiki],
             page: `https://${wiki}.wikisource.org/wiki/${slug}`,
             file: { url: `https://ws-export.wmcloud.org/?format=epub-3&lang=${wiki}&page=${slug}`, name: `${main.slice(0, 80)}.epub`, format: 'EPUB' },
-        })
-    }
-    const total = data.query?.searchinfo?.totalhits ?? 0
-    return { items, more: words ? page * limit < total : true, total: words ? total : 0 }
+        }
+    })
+    return { items, more: !!data['continue'], total: 0 }
 }
 
 // ---------- StoryWeaver (prentenboeken) ----------
@@ -314,16 +326,25 @@ async function searchStoryweaver({ query, lang, page = 1, sort, age }) {
 async function searchForSale({ query, cat, lang }) {
     const q = query || cat?.topic
     if (!q) return { items: [] }
-    const p = new URLSearchParams({ q, limit: '18', fields: 'key,title,author_name,first_publish_year,cover_i,isbn,language' })
+    // Op relevantie (bekende boeken eerst); ruim ophalen en boeken met een omslag voorrang geven
+    const p = new URLSearchParams({ q, limit: '60', fields: 'key,title,author_name,first_publish_year,cover_i,isbn,language' })
     if (lang?.key) p.set('language', { nl: 'dut', en: 'eng', de: 'ger', fr: 'fre' }[lang.key])
-    p.set('sort', 'new')
     const data = await getJSON(`https://openlibrary.org/search.json?${p}`)
-    const items = (data.docs ?? []).filter(d => (d.first_publish_year ?? 0) >= 1960).map(d => ({
-        source: 'sale', id: `ol:${d.key}`, title: d.title, author: (d.author_name ?? []).slice(0, 2).join(', '),
-        year: d.first_publish_year ?? '', isbn: d.isbn?.find(i => i.length === 13) ?? d.isbn?.[0] ?? '',
-        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
-        page: `https://openlibrary.org${d.key}`,
-    }))
+    const seen = new Set()
+    const items = (data.docs ?? []).filter(d => (d.first_publish_year ?? 0) >= 1960).map(d => {
+        const isbn = d.isbn?.find(i => i.length === 13) ?? d.isbn?.[0] ?? ''
+        return {
+            source: 'sale', id: `ol:${d.key}`, title: d.title, author: (d.author_name ?? []).slice(0, 2).join(', '),
+            year: d.first_publish_year ?? '', isbn,
+            // geen omslag-id: dan via het ISBN proberen (default=false geeft een fout in plaats van een leeg plaatje)
+            cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`
+                : isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false` : null,
+            hasCover: !!d.cover_i,
+            page: `https://openlibrary.org${d.key}`,
+        }
+    }).filter(i => { const k = `${i.title}|${i.author}`.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true })
+        .sort((a, b) => (b.hasCover ? 1 : 0) - (a.hasCover ? 1 : 0))
+        .slice(0, 18)
     return { items }
 }
 
@@ -332,6 +353,15 @@ const STORES = [
     { label: 'Kobo', url: q => `https://www.kobo.com/nl/nl/search?query=${encodeURIComponent(q)}` },
     { label: 'Tweedehands', url: q => `https://www.boekwinkeltjes.nl/s/?q=${encodeURIComponent(q)}` },
 ]
+
+// Boek zonder omslag: een ontworpen kaft met titel en schrijver, in een vaste kleur per boek
+const GEN_COLORS = ['#41548a', '#7a3b2e', '#2f5d50', '#5b3f6e', '#8a6a2b', '#2d4a6b', '#6b2f3f', '#3f5a2f', '#4a4a5c', '#80522f']
+function genCoverHTML(title, author) {
+    let h = 0
+    for (const c of String(title)) h = (h * 31 + c.charCodeAt(0)) >>> 0
+    const t = String(title).slice(0, 70)
+    return `<div class="d-nocover" style="--gc:${GEN_COLORS[h % GEN_COLORS.length]}"><span class="gc-title">${esc(t)}</span>${author ? `<span class="gc-rule"></span><span class="gc-author">${esc(String(author).slice(0, 40))}</span>` : ''}</div>`
+}
 
 // Plaatje laadt niet: bij Gutenberg eerst de officiële spiegelserver proberen
 // (gutenberg.org ligt soms plat), anders het kaartje met de titel.
@@ -342,8 +372,9 @@ window.jlCoverFail = img => {
         const alt = COVER_MIRRORS[u.hostname]
         if (alt && !img.dataset.mirror) { img.dataset.mirror = '1'; u.hostname = alt; img.src = u.href; return }
     } catch { }
-    if (img.dataset.t) img.replaceWith(Object.assign(document.createElement('div'), { className: 'd-nocover', textContent: img.dataset.t }))
-    else img.remove()
+    const box = document.createElement('div')
+    box.innerHTML = genCoverHTML(img.dataset.t || '', img.dataset.a || '')
+    img.replaceWith(box.firstElementChild)
 }
 
 // ================= scherm =================
@@ -438,6 +469,7 @@ export function initDiscover(api) {
         drawAges(kidsMode)
         const active = src => state.age ? src === 'storyweaver' : src === 'storyweaver'
             ? state.source === 'storyweaver' || (!state.source && (!state.cat || state.cat.key === 'kinderen'))
+            : src === 'standard' && state.lang.key && state.lang.key !== 'en' && state.source !== 'standard' ? false
             : !state.source || state.source === src
         state.pages = Object.fromEntries(SOURCE_KEYS.map(k => [k, 1]))
         state.results = Object.fromEntries(SOURCE_KEYS.map(k => [k, active(k) ? 'loading' : null]))
@@ -465,8 +497,11 @@ export function initDiscover(api) {
         try {
             const r = await SEARCHERS[src]({ query: state.query, cat: state.cat, lang: state.lang, page, sort: state.sort, age: state.age })
             if (token !== state.token) return
-            state.results[src] = { ...r, items: [...prev.items, ...r.items] }
-            rememberSeen(src, r.items)
+            const known = new Set(prev.items.map(i => i.id))
+            const fresh = r.items.filter(i => !known.has(i.id))
+            // Niets nieuws erbij: dan is deze bron op, ook als de site anders beweert
+            state.results[src] = { ...r, total: r.total || prev.total, items: [...prev.items, ...fresh], more: r.more && fresh.length > 0 }
+            rememberSeen(src, fresh)
         } catch { prev.loadingMore = false; api.toast('Meer laden lukte niet.', { error: true }) }
         render()
     }
@@ -488,8 +523,8 @@ export function initDiscover(api) {
 
     function cardHTML(item, have) {
         const cover = item.cover
-            ? `<img src="${esc(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="jlCoverFail(this)" data-t="${esc(item.title.slice(0, 60))}">`
-            : `<div class="d-nocover">${esc(item.title.slice(0, 60))}</div>`
+            ? `<img src="${esc(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="jlCoverFail(this)" data-t="${esc(item.title.slice(0, 70))}" data-a="${esc(item.author ?? '')}">`
+            : genCoverHTML(item.title, item.author)
         return `<button class="d-card" data-id="${esc(item.id)}">
             <div class="d-cover">${cover}${have ? '<span class="badge done">In kast</span>' : isNew(item) ? '<span class="badge">Nieuw</span>' : ''}</div>
             <div class="d-title">${esc(item.title)}</div>
@@ -509,6 +544,7 @@ export function initDiscover(api) {
                 <div style="margin-top:10px"><a class="btn primary" href="https://storyweaver.org.in/nl/stories?${p}" target="_blank" rel="noopener">Prentenboeken bekijken op StoryWeaver</a></div></div>`
         }
         else if (!r || r.error) body = `<div class="d-empty">${esc(meta.label)} reageert nu niet (of te traag). Probeer het later nog eens.</div>`
+        else if (!r.items.length && src === 'standard' && state.lang.key && state.lang.key !== 'en') body = `<div class="d-empty">Standard Ebooks heeft alleen Engelse boeken. Kies bij de talen <b>Engels</b> of <b>Alle talen</b>.</div>`
         else if (!r.items.length) body = `<div class="d-empty">Niets gevonden bij ${esc(meta.label)}.</div>`
         else {
             const have = owned()
@@ -551,7 +587,7 @@ export function initDiscover(api) {
         const have = owned().has(item.id)
         const d = api.openDialog(`
             <div class="detail-head">
-                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer" onerror="jlCoverFail(this)">` : ''}</div>
+                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer" onerror="jlCoverFail(this)" data-t="${esc(item.title.slice(0, 70))}" data-a="${esc(item.author ?? '')}">` : genCoverHTML(item.title, item.author)}</div>
                 <div style="min-width:0">
                     <h3>${esc(item.title)}</h3>
                     <p style="margin:0">${esc(item.author || 'Onbekende schrijver')}</p>
@@ -625,7 +661,7 @@ export function initDiscover(api) {
         const q = [item.title, item.author?.split(',')[0]].filter(Boolean).join(' ')
         const d = api.openDialog(`
             <div class="detail-head">
-                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer" onerror="jlCoverFail(this)">` : ''}</div>
+                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer" onerror="jlCoverFail(this)" data-t="${esc(item.title.slice(0, 70))}" data-a="${esc(item.author ?? '')}">` : genCoverHTML(item.title, item.author)}</div>
                 <div style="min-width:0"><h3>${esc(item.title)}</h3><p style="margin:0">${esc(item.author)}</p>
                 ${item.year ? `<p style="margin:6px 0 0">Eerste uitgave: ${esc(item.year)}</p>` : ''}</div>
             </div>
