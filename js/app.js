@@ -8,7 +8,7 @@ import {
 } from './convert.js'
 import { initDiscover } from './discover.js'
 
-const APP_VERSION = '1.3.0'
+const APP_VERSION = '1.3.1'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -1062,6 +1062,8 @@ async function setupUpdates() {
     const check = () => reg.update().catch(() => {})
     setInterval(check, 60 * 60 * 1000)
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
+    // Weer internet na offline lezen: meteen kijken of er een nieuwe versie is
+    window.addEventListener('online', check)
 }
 
 // ================= start =================

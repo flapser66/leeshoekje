@@ -1,6 +1,6 @@
 // Service worker: zorgt dat de app ook zonder internet werkt.
 // Boeken staan hier NIET in; die staan in de opslag van de app op het apparaat.
-const VERSION = '1.3.0'
+const VERSION = '1.3.1'
 const CACHE = `jl-app-${VERSION}`
 const FONT_CACHE = 'jl-fonts'
 const INBOX = 'jl-share-inbox'
@@ -18,7 +18,10 @@ const CORE = [
 ]
 
 self.addEventListener('install', e => {
-    e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()))
+    // cache: 'reload' = langs de browsercache heen, zodat er nooit een oude kopie in de nieuwe versie belandt
+    e.waitUntil(caches.open(CACHE)
+        .then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' }))))
+        .then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', e => {
@@ -66,17 +69,22 @@ self.addEventListener('fetch', e => {
 
     if (url.origin !== location.origin) return
 
-    // App-bestanden: direct uit de cache, op de achtergrond bijwerken
+    // App-bestanden: online altijd eerst de nieuwste versie (langs de browsercache heen),
+    // de opgeslagen kopie alleen als er geen of te traag internet is.
     e.respondWith((async () => {
         const cache = await caches.open(CACHE)
         const isPage = req.mode === 'navigate'
         const key = isPage ? 'index.html' : req
+        const fresh = fetch(isPage ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' }))
+            .then(res => {
+                if (res.ok && res.type === 'basic') e.waitUntil(cache.put(key, res.clone()))
+                return res
+            }).catch(() => null)
+        const slow = new Promise(r => setTimeout(() => r(null), 4000))
+        const res = await Promise.race([fresh, slow])
+        if (res) return res
         const hit = await cache.match(key, { ignoreSearch: isPage })
-        const fresh = fetch(req).then(res => {
-            if (res.ok && res.type === 'basic') cache.put(key, res.clone())
-            return res
-        }).catch(() => null)
-        if (hit) { e.waitUntil(fresh); return hit }
+        if (hit) return hit
         return (await fresh) ?? new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
     })())
 })
