@@ -8,7 +8,7 @@ import {
 } from './convert.js'
 import { initDiscover } from './discover.js'
 
-const APP_VERSION = '1.5.0'
+const APP_VERSION = '1.6.0'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -17,7 +17,7 @@ const pct = f => `${Math.round((f ?? 0) * 100)}%`
 
 const DEFAULTS = {
     theme: 'papier', font: 'original', fontSize: 100, lineHeight: 1.5, margin: 5,
-    justify: true, flow: 'paginated', columns: 'auto', warmth: 0, dim: 0,
+    justify: true, flow: 'paginated', columns: 'auto', warmth: 0, dim: 0, paper: 'echt',
     sort: 'recent', filter: 'all', appTheme: 'auto',
 }
 let settings = S.loadSettings(DEFAULTS)
@@ -407,7 +407,7 @@ $('#btn-lib-settings').onclick = async () => {
 // ================= lezer =================
 const THEMES = {
     dag: { bg: '#ffffff', fg: '#1d1d1f', link: '#2a62c9' },
-    papier: { bg: '#efece4', fg: '#26241f', link: '#8a4a1f' },
+    papier: { bg: '#e9e1d0', fg: '#2b2620', link: '#8a4a1f' },
     sepia: { bg: '#f4e8cf', fg: '#4a3624', link: '#8a4a1f' },
     nacht: { bg: '#11141c', fg: '#cfcac0', link: '#8fb4ff' },
 }
@@ -457,6 +457,7 @@ function applyReaderTheme() {
     reader.dataset.theme = settings.theme
     $('#light-warmth').style.opacity = (settings.warmth / 100) * 0.32
     $('#light-dim').style.opacity = settings.dim / 100
+    updatePaper()
     const view = R?.view
     if (view) {
         const night = settings.theme === 'nacht'
@@ -465,6 +466,15 @@ function applyReaderTheme() {
         $('#viewer').classList.toggle('invert', !!R.fixed && night && R.meta.format === 'PDF')
     }
     updateThemeColor()
+}
+
+// papierlaag over het boek: korrel, zachte randen en een rug tussen twee bladzijden
+function updatePaper() {
+    const reader = $('#reader')
+    // strips en PDF's houden hun eigen uiterlijk
+    reader.dataset.paper = R?.fixed ? 'uit' : settings.paper
+    const heads = R?.view?.renderer?.heads
+    reader.classList.toggle('spread', settings.flow === 'paginated' && heads?.length === 2)
 }
 
 function applyReaderSettings() {
@@ -587,6 +597,7 @@ $('#r-back').onclick = leaveReader
 
 function onRelocate(e) {
     if (!R) return
+    updatePaper()
     const d = e.detail
     R.loc = d
     const f = d.fraction ?? 0
@@ -990,7 +1001,7 @@ $('#toc-tabs').addEventListener('click', e => {
 // ---------- weergave-instellingen ----------
 const applyStyleDebounced = debounce(applyReaderSettings, 120)
 function syncStyleControls() {
-    for (const group of ['theme', 'font', 'flow', 'columns'])
+    for (const group of ['theme', 'paper', 'font', 'flow', 'columns'])
         for (const b of $$(`#set-${group} button`)) b.classList.toggle('active', b.dataset.v === String(settings[group]))
     for (const k of ['fontSize', 'lineHeight', 'margin', 'warmth', 'dim']) $(`#set-${k}`).value = settings[k]
     $('#set-justify').checked = settings.justify
@@ -998,7 +1009,7 @@ function syncStyleControls() {
     for (const el of $$('#set-font button, #set-fontSize, #set-lineHeight, #set-margin, #set-justify, #set-flow button, #set-columns button, [data-step]'))
         el.disabled = disabled
 }
-for (const group of ['theme', 'font', 'flow', 'columns']) {
+for (const group of ['theme', 'paper', 'font', 'flow', 'columns']) {
     $(`#set-${group}`).addEventListener('click', e => {
         const v = e.target.closest('button')?.dataset.v
         if (!v) return

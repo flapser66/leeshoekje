@@ -117,6 +117,7 @@
 <!-- ============ LEZER ============ -->
 <section id="reader" class="screen" aria-label="Lezer">
   <div id="viewer"></div>
+  <div id="paper" class="paper-layer" aria-hidden="true"></div>
   <div id="light-warmth" class="light-layer"></div>
   <div id="light-dim" class="light-layer"></div>
 
@@ -194,6 +195,14 @@
         <button data-v="papier" class="chip theme-papier">Papier</button>
         <button data-v="sepia" class="chip theme-sepia">Sepia</button>
         <button data-v="nacht" class="chip theme-nacht">Nacht</button>
+      </div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Papiergevoel</div>
+      <div class="chips" id="set-paper">
+        <button data-v="uit" class="chip">Uit</button>
+        <button data-v="licht" class="chip">Licht</button>
+        <button data-v="echt" class="chip">Echt boek</button>
       </div>
     </div>
     <div class="setting">

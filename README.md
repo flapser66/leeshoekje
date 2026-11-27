@@ -9,7 +9,7 @@ Een eigen e-reader die in de browser draait en die je als app op je tablet zet (
 - Bladeren door links of rechts te tikken of te vegen. In het midden tikken toont het menu.
 - Inhoudsopgave, zoeken in het boek, bladwijzers
 - Markeren in vier kleuren, met notities
-- Thema's (Dag, Papier, Sepia, Nacht), lettertypes, lettergrootte, regelafstand, marges, uitvullen
+- Thema's (Dag, Papier, Sepia, Nacht) en Papiergevoel (korrel, zachte randen en een boekrug tussen twee bladzijden), lettertypes, lettergrootte, regelafstand, marges, uitvullen
 - Bladzijden of scrollen, twee kolommen in liggende stand
 - Leeslicht: warmte en dimmen
 - Voortgang in procenten en de resterende leestijd per hoofdstuk

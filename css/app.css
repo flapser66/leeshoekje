@@ -188,7 +188,7 @@ select { font: inherit; color: var(--text); background: var(--card); border: 1px
   --r-bg: #ffffff; --r-fg: #1d1d1f; --r-muted: rgba(29, 29, 31, .5); --r-bar: rgba(255, 255, 255, .94); --r-line: rgba(0, 0, 0, .1);
   background: var(--r-bg); color: var(--r-fg);
 }
-#reader[data-theme="papier"] { --r-bg: #efece4; --r-fg: #26241f; --r-muted: rgba(38, 36, 31, .5); --r-bar: rgba(239, 236, 228, .95); --r-line: rgba(0, 0, 0, .1); }
+#reader[data-theme="papier"] { --r-bg: #e9e1d0; --r-fg: #2b2620; --r-muted: rgba(43, 38, 32, .5); --r-bar: rgba(233, 225, 208, .95); --r-line: rgba(0, 0, 0, .1); }
 #reader[data-theme="sepia"] { --r-bg: #f4e8cf; --r-fg: #4a3624; --r-muted: rgba(74, 54, 36, .55); --r-bar: rgba(244, 232, 207, .95); --r-line: rgba(74, 54, 36, .15); }
 #reader[data-theme="nacht"] { --r-bg: #11141c; --r-fg: #cfcac0; --r-muted: rgba(207, 202, 192, .45); --r-bar: rgba(24, 28, 39, .95); --r-line: rgba(255, 255, 255, .1); color-scheme: dark; }
 
@@ -199,6 +199,33 @@ select { font: inherit; color: var(--text); background: var(--card); border: 1px
 .light-layer { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s; z-index: 5; }
 #light-warmth { background: #ff9d3d; mix-blend-mode: multiply; }
 #light-dim { background: #000; }
+
+/* papiergevoel: een laag over het boek, want het boek zelf tekent een effen kleur */
+.paper-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; opacity: 0; transition: opacity .25s; }
+.paper-layer::before, .paper-layer::after { content: ''; position: absolute; inset: 0; }
+/* fijne korrel en grotere vezelvlekken */
+.paper-layer::before {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .24 0 0 0 0 .15 .8 0 0 0 -.4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='v'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.008 .02' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .33 0 0 0 0 .18 .5 0 0 0 -.23'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23v)'/%3E%3C/svg%3E");
+  background-size: 220px 220px, 600px 600px;
+}
+/* zachte, iets donkerdere randen zoals bij een echte bladzijde */
+.paper-layer::after { background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(80, 55, 25, .13) 100%); opacity: 0; }
+#reader[data-paper="licht"] .paper-layer { opacity: .55; }
+#reader[data-paper="echt"] .paper-layer { opacity: 1; }
+#reader[data-paper="echt"] .paper-layer::after { opacity: 1; }
+/* bij twee bladzijden naast elkaar: de rug van het boek in het midden */
+#reader[data-paper="echt"].spread .paper-layer::after {
+  background:
+    linear-gradient(to right, transparent 44%, rgba(70, 45, 20, .07) 48%, rgba(70, 45, 20, .14) 49.7%, rgba(70, 45, 20, .18) 50%, rgba(70, 45, 20, .14) 50.3%, rgba(70, 45, 20, .07) 52%, transparent 56%),
+    radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(80, 55, 25, .13) 100%);
+}
+#reader[data-theme="dag"] .paper-layer::before { opacity: .6; }
+/* 's nachts alleen een vleugje korrel, licht in plaats van donker */
+#reader[data-theme="nacht"] .paper-layer { filter: invert(1); }
+#reader[data-theme="nacht"][data-paper="licht"] .paper-layer { opacity: .25; }
+#reader[data-theme="nacht"][data-paper="echt"] .paper-layer { opacity: .4; }
 
 .r-quiet { position: absolute; left: 0; right: 0; display: flex; justify-content: space-between; gap: 12px; padding: 0 calc(var(--safe-r) + 22px) 0 calc(var(--safe-l) + 22px); font-size: .78rem; color: var(--r-muted); pointer-events: none; z-index: 4; }
 .r-quiet span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -284,7 +311,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .chip.active { border-color: var(--copper); box-shadow: inset 0 0 0 1.5px var(--copper); }
 .chips.compact .chip { padding: 7px 12px; min-height: 38px; font-size: .9rem; }
 .theme-dag { background: #fff; color: #1d1d1f; }
-.theme-papier { background: #efece4; color: #26241f; }
+.theme-papier { background: #e9e1d0; color: #2b2620; }
 .theme-sepia { background: #f4e8cf; color: #4a3624; }
 .theme-nacht { background: #11141c; color: #cfcac0; }
 .f-serif { font-family: Georgia, 'Iowan Old Style', serif; }
