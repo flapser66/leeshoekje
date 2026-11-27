@@ -8,7 +8,7 @@ import {
 } from './convert.js'
 import { initDiscover } from './discover.js'
 
-const APP_VERSION = '1.6.0'
+const APP_VERSION = '1.6.1'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -250,7 +250,7 @@ async function bookMenu(id) {
         if (a === 'delete') {
             closeDialog()
             const ok = await confirmDialog('Boek verwijderen?',
-                `"${b.title}" en je markeringen en bladwijzers daarin worden van deze tablet verwijderd. Dit kun je niet ongedaan maken. Het originele bestand op je tablet blijft gewoon staan.`,
+                `"${b.title}" en je markeringen en bladwijzers daarin worden van dit apparaat verwijderd. Dit kun je niet ongedaan maken. Het originele bestand op je apparaat blijft gewoon staan.`,
                 'Verwijderen', true)
             if (!ok) return
             await S.deleteBook(b)
@@ -364,15 +364,15 @@ $('#btn-lib-settings').onclick = async () => {
     const d = openDialog(`
         <div class="detail-head"><img src="icons/logo.svg" alt="" style="width:72px;height:72px;border-radius:18px">
             <div><h3>Jaspers leeshoekje</h3><p style="margin:0">Versie ${APP_VERSION} · jouw eigen e-reader</p></div></div>
-        <div class="info-block"><strong>Je boeken blijven op deze tablet</strong>
+        <div class="info-block"><strong>Je boeken blijven op dit apparaat</strong>
             ${books.length} ${books.length === 1 ? 'boek' : 'boeken'} (${fmtSize(total)}) in de map <em>Boeken</em> van deze app.
             Je boeken, markeringen en notities worden niet naar internet gestuurd.
             ${est?.quota ? `<div class="meter"><i style="width:${Math.min(100, (est.usage / est.quota) * 100).toFixed(1)}%"></i></div>
             <span style="color:var(--muted);font-size:.85rem">${fmtSize(est.usage || 0)} gebruikt van ${fmtSize(est.quota)} beschikbaar</span>` : ''}
         </div>
         <div class="info-block"><strong>${persisted ? '✓ Opslag is vastgezet' : 'Opslag vastzetten'}</strong>
-            ${persisted ? 'De tablet ruimt je boeken niet vanzelf op.'
-                : 'Zo voorkom je dat de tablet je boeken opruimt als de opslag vol raakt. Tip: zet de app op je beginscherm, dan lukt dit het best.'}
+            ${persisted ? 'Je apparaat ruimt je boeken niet vanzelf op.'
+                : 'Zo voorkom je dat je apparaat je boeken opruimt als de opslag vol raakt. Tip: zet de app op je beginscherm, dan lukt dit het best.'}
             ${persisted ? '' : '<div style="margin-top:10px"><button class="btn ghost" data-persist>Vastzetten</button></div>'}
         </div>
         ${standalone ? '' : `<div class="info-block"><strong>Op je beginscherm zetten</strong>
@@ -388,7 +388,7 @@ $('#btn-lib-settings').onclick = async () => {
     d.querySelector('[data-ok]').onclick = () => closeDialog()
     d.querySelector('[data-persist]')?.addEventListener('click', async () => {
         const ok = await S.requestPersist()
-        toast(ok ? 'Opslag is vastgezet' : 'De tablet staat het nu niet toe. Zet de app eerst op je beginscherm.', { error: !ok, ms: 4500 })
+        toast(ok ? 'Opslag is vastgezet' : 'Je apparaat staat het nu niet toe. Zet de app eerst op je beginscherm.', { error: !ok, ms: 4500 })
         if (ok) closeDialog()
     })
     d.querySelector('[data-install]')?.addEventListener('click', async () => {

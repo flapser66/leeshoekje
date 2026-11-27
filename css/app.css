@@ -474,6 +474,23 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
   .shelf { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 22px 16px; }
   .continue { flex-wrap: wrap; }
   .continue .cover { width: 72px; }
-  .search-field input { width: 140px; }
+  /* zoeken over de hele breedte, sorteren eronder */
+  .toolbar-right { width: 100%; }
+  .toolbar-right .search-field { flex: 1 1 100%; }
+  .toolbar-right .search-field input { width: 100%; }
+  #filter-tabs { display: flex; width: 100%; }
+  #filter-tabs button { flex: 1; padding-left: 6px; padding-right: 6px; }
+}
+/* hele smalle telefoons */
+@media (max-width: 380px) {
+  .lib-header { gap: 8px; }
+  .brand { gap: 10px; }
+  .brand-logo { width: 40px; height: 40px; border-radius: 11px; }
+  .wordmark { font-size: 1.35rem; }
+  #filter-tabs button { font-size: .84rem; }
+  .brand > div { min-width: 0; }
+  .greeting { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-actions { gap: 4px; }
+  #btn-discover { padding: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
