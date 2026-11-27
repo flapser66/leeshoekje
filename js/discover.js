@@ -6,30 +6,30 @@ const $ = s => document.querySelector(s)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 export const CATEGORIES = [
-    { key: 'romans', label: 'Romans & klassiekers', icon: '📚', topic: 'fiction', ia: 'subject:(fiction OR novels)', se: 'fiction' },
-    { key: 'thriller', label: 'Thriller & spanning', icon: '🔪', topic: 'suspense', ia: 'subject:(thrillers OR "suspense fiction" OR crime)', se: 'suspense' },
-    { key: 'drama', label: 'Drama & toneel', icon: '🎭', topic: 'drama', ia: 'subject:(drama OR plays OR tragedy)', se: 'drama' },
-    { key: 'geschiedenis', label: 'Geschiedenis', icon: '🏛️', topic: 'history', ia: 'subject:history', se: 'history' },
-    { key: 'middeleeuwen', label: 'Middeleeuwen', icon: '🏰', topic: 'middle ages', ia: 'subject:("middle ages" OR medieval OR chivalry OR knights)', se: 'medieval' },
+    { key: 'romans', label: 'Romans & klassiekers', icon: '📚', topic: 'fiction', ia: 'subject:(fiction OR novels)', se: 'fiction', seTag: 'fiction' },
+    { key: 'thriller', label: 'Thriller & spanning', icon: '🔪', topic: 'suspense', ia: 'subject:(thrillers OR "suspense fiction" OR crime)', se: 'suspense', seTag: 'mystery' },
+    { key: 'drama', label: 'Drama & toneel', icon: '🎭', topic: 'drama', ia: 'subject:(drama OR plays OR tragedy)', se: 'drama', seTag: 'drama', ws: 'treurspel' },
+    { key: 'geschiedenis', label: 'Geschiedenis', icon: '🏛️', topic: 'history', ia: 'subject:history', se: 'history', ws: 'geschiedenis' },
+    { key: 'middeleeuwen', label: 'Middeleeuwen', icon: '🏰', topic: 'middle ages', ia: 'subject:("middle ages" OR medieval OR chivalry OR knights)', se: 'medieval', ws: 'middeleeuwen' },
     { key: 'wapens', label: 'Wapens & harnassen', icon: '⚔️', topic: 'military', ia: 'subject:(armor OR "arms and armor" OR weapons OR swords OR "military art and science")', se: 'war' },
     { key: 'archeologie', label: 'Archeologie', icon: '🏺', topic: 'archaeology', ia: 'subject:(archaeology OR antiquities OR excavations)', se: 'archaeology' },
-    { key: 'oorlog', label: 'Oorlog', icon: '🛡️', topic: 'war', ia: 'subject:(war OR battles OR "military history")', se: 'war' },
-    { key: 'mythologie', label: 'Mythen & sagen', icon: '🐉', topic: 'mythology', ia: 'subject:(mythology OR legends OR sagas)', se: 'mythology' },
-    { key: 'avontuur', label: 'Avontuur', icon: '🧭', topic: 'adventure', ia: 'subject:("adventure stories")', se: 'adventure' },
-    { key: 'detective', label: 'Detective', icon: '🔍', topic: 'detective', ia: 'subject:("detective and mystery stories")', se: 'mystery' },
-    { key: 'sprookjes', label: 'Sprookjes & fantasy', icon: '✨', topic: 'fairy tales', ia: 'subject:("fairy tales" OR fantasy)', se: 'fantasy' },
-    { key: 'scifi', label: 'Sciencefiction', icon: '🚀', topic: 'science fiction', ia: 'subject:("science fiction")', se: 'science fiction' },
-    { key: 'liefde', label: 'Liefde & romans', icon: '💌', topic: 'love stories', ia: 'subject:("love stories" OR romance)', se: 'romance' },
-    { key: 'horror', label: 'Griezel', icon: '👻', topic: 'horror', ia: 'subject:("horror tales" OR "ghost stories")', se: 'horror' },
-    { key: 'kinderen', label: 'Kinderboeken', icon: '🧸', topic: 'children', ia: 'subject:("juvenile fiction" OR "children\'s stories")', se: 'children' },
-    { key: 'poezie', label: 'Poëzie', icon: '🪶', topic: 'poetry', ia: 'subject:poetry', se: 'poetry' },
-    { key: 'filosofie', label: 'Filosofie', icon: '🤔', topic: 'philosophy', ia: 'subject:philosophy', se: 'philosophy' },
-    { key: 'religie', label: 'Religie', icon: '🕯️', topic: 'religion', ia: 'subject:(religion OR bible OR theology)', se: 'spirituality' },
-    { key: 'natuur', label: 'Natuur & wetenschap', icon: '🔭', topic: 'science', ia: 'subject:(science OR "natural history" OR astronomy)', se: 'science' },
-    { key: 'kunst', label: 'Kunst', icon: '🎨', topic: 'art', ia: 'subject:(art OR painting OR architecture)', se: 'art' },
-    { key: 'reizen', label: 'Reizen', icon: '🗺️', topic: 'travel', ia: 'subject:(travel OR voyages)', se: 'travel' },
-    { key: 'biografie', label: 'Biografieën', icon: '👤', topic: 'biography', ia: 'subject:biography', se: 'biography' },
-    { key: 'humor', label: 'Humor', icon: '😄', topic: 'humor', ia: 'subject:(humor OR wit)', se: 'comedy' },
+    { key: 'oorlog', label: 'Oorlog', icon: '🛡️', topic: 'war', ia: 'subject:(war OR battles OR "military history")', se: 'war', ws: 'oorlog' },
+    { key: 'mythologie', label: 'Mythen & sagen', icon: '🐉', topic: 'mythology', ia: 'subject:(mythology OR legends OR sagas)', se: 'mythology', ws: 'sage' },
+    { key: 'avontuur', label: 'Avontuur', icon: '🧭', topic: 'adventure', ia: 'subject:("adventure stories")', se: 'adventure', seTag: 'adventure', ws: 'avontuur' },
+    { key: 'detective', label: 'Detective', icon: '🔍', topic: 'detective', ia: 'subject:("detective and mystery stories")', se: 'mystery', seTag: 'mystery' },
+    { key: 'sprookjes', label: 'Sprookjes & fantasy', icon: '✨', topic: 'fairy tales', ia: 'subject:("fairy tales" OR fantasy)', se: 'fantasy', seTag: 'fantasy', ws: 'sprookje' },
+    { key: 'scifi', label: 'Sciencefiction', icon: '🚀', topic: 'science fiction', ia: 'subject:("science fiction")', se: 'science fiction', seTag: 'science-fiction' },
+    { key: 'liefde', label: 'Liefde & romans', icon: '💌', topic: 'love stories', ia: 'subject:("love stories" OR romance)', se: 'romance', ws: 'liefde' },
+    { key: 'horror', label: 'Griezel', icon: '👻', topic: 'horror', ia: 'subject:("horror tales" OR "ghost stories")', se: 'horror', seTag: 'horror' },
+    { key: 'kinderen', label: 'Kinderboeken', icon: '🧸', topic: 'children', ia: 'subject:("juvenile fiction" OR "children\'s stories")', se: 'children', seTag: 'childrens', ws: 'kinderen' },
+    { key: 'poezie', label: 'Poëzie', icon: '🪶', topic: 'poetry', ia: 'subject:poetry', se: 'poetry', seTag: 'poetry', ws: 'gedicht' },
+    { key: 'filosofie', label: 'Filosofie', icon: '🤔', topic: 'philosophy', ia: 'subject:philosophy', se: 'philosophy', seTag: 'philosophy', ws: 'wijsbegeerte' },
+    { key: 'religie', label: 'Religie', icon: '🕯️', topic: 'religion', ia: 'subject:(religion OR bible OR theology)', se: 'spirituality', seTag: 'spirituality', ws: 'bijbel' },
+    { key: 'natuur', label: 'Natuur & wetenschap', icon: '🔭', topic: 'science', ia: 'subject:(science OR "natural history" OR astronomy)', se: 'science', ws: 'natuur' },
+    { key: 'kunst', label: 'Kunst', icon: '🎨', topic: 'art', ia: 'subject:(art OR painting OR architecture)', se: 'art', ws: 'schilderkunst' },
+    { key: 'reizen', label: 'Reizen', icon: '🗺️', topic: 'travel', ia: 'subject:(travel OR voyages)', se: 'travel', seTag: 'travel', ws: 'reis' },
+    { key: 'biografie', label: 'Biografieën', icon: '👤', topic: 'biography', ia: 'subject:biography', se: 'biography', seTag: 'biography', ws: 'levensbeschrijving' },
+    { key: 'humor', label: 'Humor', icon: '😄', topic: 'humor', ia: 'subject:(humor OR wit)', se: 'comedy', seTag: 'comedy' },
     { key: 'koken', label: 'Koken', icon: '🍲', topic: 'cookery', ia: 'subject:(cookery OR cooking)', se: 'cooking' },
 ]
 
@@ -44,7 +44,7 @@ const SE_TAGS = [
 ].map(([key, label, icon]) => ({ key: `se-${key}`, seTag: key, label, icon }))
 
 const SOURCE_TABS = [
-    { key: '', label: 'Alle bronnen' }, { key: 'gutenberg', label: 'Gutenberg' },
+    { key: '', label: 'Alle bronnen' }, { key: 'pdl', label: 'Public Domain Library' }, { key: 'gutenberg', label: 'Gutenberg' },
     { key: 'archive', label: 'Internet Archive' }, { key: 'standard', label: 'Standard Ebooks' },
     { key: 'wikisource', label: 'Wikisource' }, { key: 'storyweaver', label: 'Prentenboeken' },
 ]
@@ -58,12 +58,18 @@ const LANGS = [
 ]
 
 const SOURCES = {
+    pdl: { label: 'Public Domain Library', note: 'Bekende klassiekers in een verzorgde uitgave met mooie omslagen (Engels)' },
     gutenberg: { label: 'Project Gutenberg', note: 'Klassiekers als e-book, met plaatjes waar het boek ze heeft' },
     archive: { label: 'Internet Archive', note: 'Ingescande oude boeken: vaak veel afbeeldingen, meestal als PDF' },
     standard: { label: 'Standard Ebooks', note: 'Prachtig verzorgde klassiekers (Engels)' },
     storyweaver: { label: 'StoryWeaver (prentenboeken)', note: 'Moderne, gratis prentenboeken voor kinderen. Downloaden doe je op hun site, met een gratis account.' },
     wikisource: { label: 'Wikisource', note: 'Vrije bibliotheek met veel Nederlandstalige klassiekers, gedichten en historische teksten. Downloaden gaat via je browser.' },
 }
+
+// Hetzelfde boek bij verschillende bronnen herkennen: titel (zonder ondertitel/lidwoord) + achternaam schrijver
+const normTitle = t => fold(t).split(/[:;(\[]|, or,? /)[0].replace(/^(the|a|an|de|het|een|le|la|les|der|die|das) /, '').replace(/[^a-z0-9]+/g, ' ').trim()
+const surname = a => fold(String(a ?? '').split(',')[0].trim()).split(/\s+/).pop() ?? ''
+const dedupKey = it => `${normTitle(it.title)}|${surname(it.author)}`
 
 // ---------- ophalen ----------
 const proxied = url => PROXY_URL ? `${PROXY_URL}?url=${encodeURIComponent(url)}` : null
@@ -129,34 +135,79 @@ export async function downloadBookFile(url, fileName, onProgress) {
     throw new NeedsBrowserDownload(lastErr?.message || 'download geblokkeerd')
 }
 
-// ---------- Project Gutenberg (via Gutendex) ----------
-async function searchGutenberg({ query, cat, lang, page = 1, sort }) {
-    const p = new URLSearchParams()
-    if (sort === 'new') p.set('sort', 'descending') // hoogste nummer = laatst toegevoegd
-    if (query) p.set('search', query)
-    if (cat) p.set('topic', cat.topic)
+// ---------- Project Gutenberg ----------
+// De app heeft een eigen catalogus (data/gutenberg.json, gemaakt met tools/maak-gutenberg-catalogus.py),
+// zodat zoeken en categorieën direct werken, ook als gutenberg.org of Gutendex traag is of plat ligt.
+const fold = t => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const LANG_NAMES = { en: 'Engels', nl: 'Nederlands', de: 'Duits', fr: 'Frans', es: 'Spaans', it: 'Italiaans', fi: 'Fins', pt: 'Portugees', la: 'Latijn', sv: 'Zweeds' }
+let gbIndex = null
+export function loadGutenbergIndex() {
+    if (!gbIndex) gbIndex = fetch('data/gutenberg.json')
+        .then(r => { if (!r.ok) throw new Error(`catalogus ${r.status}`); return r.json() })
+        .then(d => { d.search = d.b.map(b => fold(`${b[1]} ${b[2]}`)); return d })
+        .catch(e => { gbIndex = null; throw e })
+    return gbIndex
+}
+const GB_BASE = 'https://gutenberg.pglaf.org' // officiële spiegelserver: blijft werken als gutenberg.org plat ligt
+const gbItem = (d, b) => ({
+    source: 'gutenberg', id: `gutenberg:${b[0]}`, title: b[1], author: b[2], year: '',
+    cover: `${GB_BASE}/cache/epub/${b[0]}/pg${b[0]}.cover.medium.jpg`,
+    subjects: b[5].map(i => d.shelves[i]), language: LANG_NAMES[b[3]] ?? b[3], downloads: 0,
+    page: `https://www.gutenberg.org/ebooks/${b[0]}`,
+    file: { url: `https://www.gutenberg.org/ebooks/${b[0]}.epub3.images`, name: `${b[1].slice(0, 80)}.epub`, format: 'EPUB' },
+})
+// Nieuwste zonder filters: liefst de actuele lijst van Gutendex (de catalogus in de app loopt wat achter)
+async function gutendexNewest(lang, page) {
+    const p = new URLSearchParams({ sort: 'descending', page: String(page) })
     if (lang?.g) p.set('languages', lang.g)
-    p.set('page', page)
-    const url = `https://gutendex.com/books/?${p}`
-    let data
-    data = await getJSON(url, { viaProxy: !!PROXY_URL, timeout: 30000 })
+    const data = await getJSON(`https://gutendex.com/books/?${p}`, { viaProxy: !!PROXY_URL, timeout: 12000 })
     const items = (data.results ?? []).map(b => {
-        const f = b.formats ?? {}
-        const epub = f['application/epub+zip'] ?? null
         const author = (b.authors ?? []).map(a => a.name.split(', ').reverse().join(' ')).join(', ')
         return {
-            source: 'gutenberg', id: `gutenberg:${b.id}`, title: b.title, author,
-            year: b.authors?.[0]?.death_year ? `† ${b.authors[0].death_year}` : '',
-            cover: f['image/jpeg'] ?? null,
-            subjects: [...(b.bookshelves ?? []), ...(b.subjects ?? [])].map(s => s.replace(/^Browsing: /, '')).slice(0, 6),
-            language: (b.languages ?? []).join(', '),
-            downloads: b.download_count,
+            source: 'gutenberg', id: `gutenberg:${b.id}`, title: b.title, author, year: '',
+            cover: `${GB_BASE}/cache/epub/${b.id}/pg${b.id}.cover.medium.jpg`,
+            subjects: (b.bookshelves ?? []).map(s => s.replace(/^(Browsing|Category): /, '')).slice(0, 6),
+            language: (b.languages ?? []).map(l => LANG_NAMES[l] ?? l).join(', '), downloads: b.download_count,
             page: `https://www.gutenberg.org/ebooks/${b.id}`,
-            file: epub ? { url: epub, name: `${b.title.slice(0, 80)}.epub`, format: 'EPUB' } : null,
+            file: { url: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`, name: `${b.title.slice(0, 80)}.epub`, format: 'EPUB' },
         }
     })
     return { items, more: !!data.next, total: data.count }
 }
+async function searchGutenberg({ query, cat, lang, page = 1, sort }) {
+    if (sort === 'new' && !query && !cat) {
+        try { return await gutendexNewest(lang, page) } catch { /* dan de eigen catalogus */ }
+    }
+    const d = await loadGutenbergIndex()
+    const per = 32
+    const words = fold(query).split(/\s+/).filter(Boolean)
+    const bit = cat && cat.gbShelf == null ? d.cats.indexOf(cat.key) : -1
+    if (cat && cat.gbShelf == null && bit < 0) return { items: [], more: false, total: 0 }
+    const hits = []
+    for (let i = 0; i < d.b.length; i++) {
+        const b = d.b[i]
+        if (lang?.g && b[3] !== lang.g) continue
+        if (cat && (cat.gbShelf != null ? !b[5].includes(cat.gbShelf) : !(b[4] & (1 << bit)))) continue
+        if (words.length && !words.every(w => d.search[i].includes(w))) continue
+        hits.push(i)
+    }
+    // zoekwoord in de titel eerst, daarna op populariteit (de volgorde van de catalogus)
+    if (words.length) {
+        const inTitle = i => words.every(w => fold(d.b[i][1]).includes(w)) ? 0 : 1
+        hits.sort((x, y) => inTitle(x) - inTitle(y) || x - y)
+    }
+    if (sort === 'new') hits.sort((x, y) => d.b[y][0] - d.b[x][0])
+    const slice = hits.slice((page - 1) * per, page * per)
+    return { items: slice.map(i => gbItem(d, d.b[i])), more: page * per < hits.length, total: hits.length }
+}
+// De eigen categorieën van Gutenberg (zoals op hun site), met een passend plaatje
+const GB_ICONS = [[/advent/i, '🧭'], [/child|young/i, '🧸'], [/crime|myster|thrill/i, '🔍'], [/science-fiction|fantasy/i, '🚀'],
+    [/poetry/i, '🪶'], [/history/i, '🏛️'], [/novel|literature|fiction/i, '📚'], [/romance/i, '💌'], [/humou?r/i, '😄'],
+    [/travel|geograph/i, '🗺️'], [/cook|food/i, '🍲'], [/relig|bible/i, '🕯️'], [/philos|ethic/i, '🤔'], [/art|music|architect/i, '🎨'],
+    [/play|drama|film/i, '🎭'], [/biograph/i, '👤'], [/war|military/i, '⚔️'], [/science|nature|math|tech/i, '🔭'],
+    [/myth|folk|legend/i, '🐉'], [/horror|ghost/i, '👻'], [/law|politic|econom/i, '⚖️'], [/language|essay|letter/i, '✍️']]
+const gbCatsFrom = d => d.shelves.map((label, i) => ({ key: `gb-${i}`, gbShelf: i, label, icon: (GB_ICONS.find(([rx]) => rx.test(label)) ?? [0, '📖'])[1] }))
+    .sort((a, b) => a.label.localeCompare(b.label))
 
 // ---------- Internet Archive ----------
 const IA_LIBRARIES = ['americana', 'toronto', 'europeanlibraries', 'library_of_congress', 'cdl',
@@ -210,6 +261,82 @@ async function resolveArchiveFile(item) {
     return item.file
 }
 
+// ---------- Public Domain Library ----------
+// Kleine, verzorgde collectie (±100 bekende klassiekers). We lezen de lijst één keer per dag in.
+const PDL = 'https://publicdomainlibrary.org'
+let pdlList = null
+async function loadPDL() {
+    if (pdlList) return pdlList
+    try {
+        const c = JSON.parse(localStorage.getItem('jl-pdl') || 'null')
+        if (c && Date.now() - c.t < 864e5 && c.items?.length) return (pdlList = c.items)
+    } catch { }
+    const parse = html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html')
+        const items = []
+        for (const c of doc.querySelectorAll('.pdl-book-preview')) {
+            const title = c.querySelector('.pdl-book-preview__title')?.textContent.trim()
+            const author = c.querySelector('.pdl-book-preview__author')?.textContent.trim() ?? ''
+            const epub = c.querySelector('a.pdl-book-preview__cta')?.getAttribute('href') // "Start reading (EPUB)"
+            const view = c.querySelector('a.pdl-book-preview__view')?.getAttribute('href')
+            const img = c.querySelector('img.pdl-book__image')?.getAttribute('src')
+            if (!title || !epub) continue
+            const abs = u => new URL(u, PDL).href
+            items.push({
+                source: 'pdl', id: `pdl:${view ? new URL(view, PDL).pathname : epub}`, title, author, year: '',
+                cover: img ? abs(img) : null, subjects: [], language: 'Engels', downloads: 0,
+                page: view ? abs(view) : `${PDL}/en/ebooks`,
+                file: { url: abs(epub), name: `${title.slice(0, 80)}.epub`, format: 'EPUB' },
+                num: +(epub.match(/-(\d{3,5})-/)?.[1] ?? 0), // volgnummer = volgorde van toevoegen
+            })
+        }
+        const pages = [...doc.querySelectorAll('a[href*="ebooks?page="]')].map(a => +new URL(a.getAttribute('href'), PDL).searchParams.get('page') || 1)
+        return { items, last: Math.max(1, ...pages) }
+    }
+    // De site staat rechtstreeks inlezen niet toe, dus via het doorgeefluik.
+    // Lukt dat niet, dan de lijst die met de app is meegeleverd (data/pdl.json).
+    try {
+        const first = parse(await getText(`${PDL}/en/ebooks?aposRefresh=1&page=1`, { viaProxy: true }))
+        const rest = await Promise.all(Array.from({ length: Math.min(first.last, 40) - 1 }, (_, i) =>
+            getText(`${PDL}/en/ebooks?aposRefresh=1&page=${i + 2}`, { viaProxy: true }).then(parse).catch(() => ({ items: [] }))))
+        // De boeken die de site zelf uitlicht (populair, trending) komen bij Populair eerst
+        const home = await getText(`${PDL}/en/?aposRefresh=1`, { viaProxy: true }).then(parse).catch(() => ({ items: [] }))
+        const featured = [...new Set(home.items.map(i => i.id))]
+        const seen = new Set()
+        pdlList = [first, ...rest].flatMap(r => r.items).filter(i => !seen.has(i.id) && seen.add(i.id))
+        if (!pdlList.length) throw new Error('lege lijst')
+        for (const i of pdlList) i.featured = featured.includes(i.id) ? featured.indexOf(i.id) : 999
+        try { localStorage.setItem('jl-pdl', JSON.stringify({ t: Date.now(), items: pdlList })) } catch { }
+    } catch (e) {
+        console.warn('Public Domain Library via doorgeefluik', e)
+        const saved = await (await fetch('data/pdl.json')).json()
+        pdlList = saved.map(b => ({
+            source: 'pdl', id: `pdl:${b.view ? new URL(b.view).pathname : b.epub}`, title: b.title, author: b.author, year: '',
+            cover: b.cover || null, subjects: [], language: 'Engels', downloads: 0, page: b.view || `${PDL}/en/ebooks`,
+            file: { url: b.epub, name: `${b.title.slice(0, 80)}.epub`, format: 'EPUB' },
+            num: +(b.epub.match(/-(\d{3,5})-/)?.[1] ?? 0),
+        }))
+    }
+    return pdlList
+}
+async function searchPDL({ query, cat, lang, page = 1, sort }) {
+    if (lang?.key && lang.key !== 'en') return { items: [], more: false, total: 0 }
+    let list = await loadPDL()
+    const words = fold(query).split(/\s+/).filter(Boolean)
+    if (words.length) list = list.filter(i => words.every(w => fold(`${i.title} ${i.author}`).includes(w)))
+    if (cat) {
+        // De site heeft geen categorieën: die lenen we van hetzelfde boek in de Gutenberg-catalogus
+        const d = await loadGutenbergIndex().catch(() => null)
+        if (!d) return { items: [], more: false, total: 0 }
+        if (!d.byKey) { d.byKey = new Map(); for (const b of d.b) { const k = dedupKey({ title: b[1], author: b[2] }); if (!d.byKey.has(k)) d.byKey.set(k, b) } }
+        const bit = d.cats.indexOf(cat.key)
+        list = list.filter(i => { const b = d.byKey.get(dedupKey(i)); return b && (cat.gbShelf != null ? b[5].includes(cat.gbShelf) : bit >= 0 && (b[4] & (1 << bit))) })
+    }
+    list = [...list].sort(sort === 'new' ? (a, b) => b.num - a.num : (a, b) => (a.featured ?? 999) - (b.featured ?? 999) || a.num - b.num)
+    const per = 24
+    return { items: list.slice((page - 1) * per, page * per), more: page * per < list.length, total: list.length }
+}
+
 // ---------- Standard Ebooks ----------
 async function searchStandard({ query, cat, lang, page = 1, sort }) {
     const popularity = sort === 'new' ? null : 'popularity' // zonder sort: nieuwste eerst
@@ -258,7 +385,8 @@ async function searchStandard({ query, cat, lang, page = 1, sort }) {
 const WS_SKIP = /Jaargang|Courant|Nummer \d|Avondblad|Ochtendblad|Avondpost|Maasbode|Telegraaf|Troonrede|Verdrag|Handelsblad|Dagblad|Koerier|Tijdinghe|Wetboek|Staatsblad|Krant|wet$|Unie van/i
 async function searchWikisource({ query, cat, lang, page = 1 }) {
     const wiki = ['nl', 'en', 'de', 'fr'].includes(lang?.key) ? lang.key : 'nl'
-    const words = query || (cat ? (wiki === 'nl' ? cat.label.split(/[ &]/)[0].toLowerCase() : cat.topic) : '')
+    const words = query || (cat ? (wiki === 'nl' ? cat.ws : cat.topic) ?? '' : '')
+    if (cat && !words) return { items: [], more: false, total: 0 }
     // Zonder zoekwoord: werken waar afbeeldingen in staan (meestal echte boeken met illustraties)
     const search = words || `insource:"${{ nl: 'Bestand', en: 'File', de: 'Datei', fr: 'Fichier' }[wiki]}"`
     const limit = 50
@@ -365,7 +493,7 @@ function genCoverHTML(title, author) {
 
 // Plaatje laadt niet: bij Gutenberg eerst de officiële spiegelserver proberen
 // (gutenberg.org ligt soms plat), anders het kaartje met de titel.
-const COVER_MIRRORS = { 'www.gutenberg.org': 'gutenberg.pglaf.org', 'gutenberg.org': 'gutenberg.pglaf.org' }
+const COVER_MIRRORS = { 'www.gutenberg.org': 'gutenberg.pglaf.org', 'gutenberg.org': 'gutenberg.pglaf.org', 'gutenberg.pglaf.org': 'www.gutenberg.org' }
 window.jlCoverFail = img => {
     try {
         const u = new URL(img.src)
@@ -380,15 +508,15 @@ window.jlCoverFail = img => {
 // ================= scherm =================
 export function initDiscover(api) {
     const state = {
-        query: '', cat: null, lang: LANGS[0], source: '', sort: 'popular', age: '',
-        results: { gutenberg: null, archive: null, standard: null, sale: null },
-        pages: { gutenberg: 1, archive: 1, standard: 1 },
+        query: '', cat: null, lang: LANGS[0], effLang: LANGS[0], langFallback: false, source: '', sort: 'popular', age: '',
+        list: null, keys: new Map(), pending: {}, flushed: false, status: {}, more: {}, pages: {}, sale: null,
         token: 0,
     }
     const screen = $('#discover')
 
     // bronnen, categorieën en talen tekenen
-    const catList = () => state.source === 'standard' ? SE_TAGS : CATEGORIES
+    let gbCats = null
+    const catList = () => state.source === 'standard' ? SE_TAGS : state.source === 'gutenberg' && gbCats ? gbCats : CATEGORIES
     const drawCats = () => {
         $('#d-cats').innerHTML = catList().map(c =>
             `<button class="cat${state.cat?.key === c.key ? ' active' : ''}" data-cat="${c.key}"><span class="cat-icon">${c.icon}</span><span>${esc(c.label)}</span></button>`).join('')
@@ -403,13 +531,18 @@ export function initDiscover(api) {
         // een categorie die bij deze bron niet bestaat vervalt
         if (state.cat && !catList().some(c => c.key === state.cat.key)) state.cat = null
         drawCats(); run()
+        // Gutenberg: de eigen categorieën van de site, uit de catalogus
+        if (state.source === 'gutenberg' && !gbCats) loadGutenbergIndex().then(d => {
+            gbCats = gbCatsFrom(d)
+            if (state.source === 'gutenberg') drawCats()
+        }).catch(() => { })
     })
     $('#d-langs').innerHTML = LANGS.map(l => `<button data-lang="${l.key}" class="${l.key ? '' : 'active'}">${esc(l.label)}</button>`).join('')
 
     const open = () => {
         seenBefore = loadSeen() // momentopname: wat je bij vorige bezoeken al zag
         api.showScreen('discover')
-        if (!state.results.gutenberg && !state.query && !state.cat) run()
+        if (!state.list && !state.query && !state.cat) run()
         if (history.state?.discover !== true) history.pushState({ discover: true }, '')
     }
     const close = () => { api.showScreen('library'); api.refreshLibrary() }
@@ -457,52 +590,109 @@ export function initDiscover(api) {
         for (const b of screen.querySelectorAll('[data-lang]')) b.classList.toggle('active', b.dataset.lang === state.lang.key)
     }
 
-    const SEARCHERS = { gutenberg: searchGutenberg, archive: searchArchive, standard: searchStandard, wikisource: searchWikisource, storyweaver: searchStoryweaver }
+    const SEARCHERS = { pdl: searchPDL, standard: searchStandard, gutenberg: searchGutenberg, archive: searchArchive, wikisource: searchWikisource, storyweaver: searchStoryweaver }
     const SOURCE_KEYS = Object.keys(SEARCHERS)
+    // Staat hetzelfde boek bij meer bronnen, dan wint de mooiste uitgave
+    const PRIORITY = { pdl: 6, standard: 5, gutenberg: 4, storyweaver: 3, wikisource: 2, archive: 1 }
 
-    async function run() {
-        const token = ++state.token
-        // Prentenboeken alleen bij "Alle bronnen" zonder categorie, bij Kinderboeken, of als je de bron kiest
-        // Met een leeftijd gekozen: alleen prentenboeken (alleen die hebben leesniveaus).
-        const kidsMode = state.source === 'storyweaver' || state.cat?.key === 'kinderen' || state.cat?.key === 'se-childrens'
-        if (!kidsMode) state.age = ''
-        drawAges(kidsMode)
-        const active = src => state.age ? src === 'storyweaver' : src === 'storyweaver'
-            ? state.source === 'storyweaver' || (!state.source && (!state.cat || state.cat.key === 'kinderen'))
-            : src === 'standard' && state.lang.key && state.lang.key !== 'en' && state.source !== 'standard' ? false
-            : !state.source || state.source === src
-        state.pages = Object.fromEntries(SOURCE_KEYS.map(k => [k, 1]))
-        state.results = Object.fromEntries(SOURCE_KEYS.map(k => [k, active(k) ? 'loading' : null]))
-        state.results.sale = !state.source && (state.query || state.cat) ? 'loading' : null
-        const what = [state.query && `"${state.query}"`, state.cat?.label, state.lang.key && state.lang.label].filter(Boolean).join(' · ')
-        $('#d-heading').textContent = what ? `Resultaten: ${what}` : state.sort === 'new' ? 'Pas toegevoegd' : 'Populaire gratis boeken'
-        render()
-        const args = { query: state.query, cat: state.cat, lang: state.lang, page: 1, sort: state.sort, age: state.age }
-        for (const [src, fn] of Object.entries(SEARCHERS)) {
-            if (!active(src)) continue
-            fn(args).then(r => { if (token === state.token) { state.results[src] = r; render(); rememberSeen(src, r.items) } })
-                .catch(err => { console.warn(src, err); if (token === state.token) { state.results[src] = { error: true }; render() } })
+    // Welke bronnen doen mee bij deze keuze?
+    function isActive(src) {
+        if (state.age) return src === 'storyweaver' // alleen prentenboeken hebben leesniveaus
+        if (state.source) return state.source === src
+        const lang = state.effLang.key
+        if (src === 'storyweaver') return !state.cat || state.cat.key === 'kinderen'
+        if ((src === 'standard' || src === 'pdl') && lang && lang !== 'en') return false // alleen Engelse boeken
+        if (src === 'wikisource' && state.cat && !state.cat.ws) return false
+        if (src === 'wikisource' && !state.cat && !state.query) return false // beginlijst: vooral losse Nederlandse teksten
+        return true
+    }
+    const activeSources = () => SOURCE_KEYS.filter(isActive)
+    const settled = () => activeSources().every(s => state.status[s] && state.status[s] !== 'loading')
+
+    function addItems(items) {
+        for (const it of items) {
+            const k = dedupKey(it)
+            const at = state.keys.get(k)
+            if (at == null) { state.keys.set(k, state.list.length); state.list.push(it) }
+            // betere uitgave van een boek dat er al staat: op dezelfde plek vervangen, niets verspringt
+            else if ((PRIORITY[it.source] ?? 0) > (PRIORITY[state.list[at].source] ?? 0)) state.list[at] = it
         }
-        if (state.results.sale) {
-            searchForSale(args).then(r => { if (token === state.token) { state.results.sale = r; render() } })
-                .catch(() => { if (token === state.token) { state.results.sale = { items: [] }; render() } })
+    }
+    // Wat ongeveer tegelijk binnenkomt om en om tonen, zodat niet één bron de hele bovenkant vult
+    function flush() {
+        // mooiste bronnen eerst en vaker: per ronde 3 van Public Domain Library/Standard Ebooks, 2 van Gutenberg, 1 van de rest
+        const batches = Object.entries(state.pending).filter(([, b]) => b.length)
+            .sort(([a], [b]) => (PRIORITY[b] ?? 0) - (PRIORITY[a] ?? 0))
+            .map(([src, b]) => ({ b, n: Math.max(1, Math.ceil((PRIORITY[src] ?? 1) / 2)), i: 0 }))
+        state.pending = {}
+        const mixed = []
+        while (batches.some(x => x.i < x.b.length))
+            for (const x of batches) for (let k = 0; k < x.n && x.i < x.b.length; k++) mixed.push(x.b[x.i++])
+        addItems(mixed)
+        state.flushed = true
+        render()
+    }
+
+    async function fetchFrom(src, page, token) {
+        state.status[src] = 'loading'
+        try {
+            const r = await SEARCHERS[src]({ query: state.query, cat: state.cat, lang: state.effLang, page, sort: state.sort, age: state.age })
+            if (token !== state.token) return
+            state.status[src] = 'done'
+            state.more[src] = !!r.more && r.items.length > 0
+            state.pending[src] = r.items
+            rememberSeen(src, r.items)
+        } catch (err) {
+            if (token !== state.token) return
+            console.warn(src, err)
+            state.status[src] = 'error'
+            state.more[src] = false
+        }
+        if (state.flushed || settled()) flush()
+        else render()
+        // Niets in deze taal gevonden: dan dezelfde keuze in alle talen
+        if (settled() && !state.list.length && state.lang.key && !state.langFallback && token === state.token) {
+            state.langFallback = true
+            state.effLang = LANGS[0]
+            startFetch(token)
         }
     }
 
-    async function loadMore(src) {
+    function startFetch(token) {
+        state.list = []; state.keys = new Map(); state.pending = {}; state.flushed = false
+        state.status = {}; state.more = {}; state.pages = {}
+        for (const src of activeSources()) { state.pages[src] = 1; fetchFrom(src, 1, token) }
+        setTimeout(() => { if (token === state.token && !state.flushed) flush() }, 2500)
+        state.sale = !state.source && !state.age && (state.query || state.cat) ? 'loading' : null
+        if (state.sale) {
+            searchForSale({ query: state.query, cat: state.cat, lang: state.effLang })
+                .then(r => { if (token === state.token) { state.sale = r; render() } })
+                .catch(() => { if (token === state.token) { state.sale = { items: [] }; render() } })
+        }
+        render()
+    }
+
+    async function run() {
+        const token = ++state.token
+        // Leeftijdsknoppen alleen bij prentenboeken en kinderboeken
+        const kidsMode = state.source === 'storyweaver' || state.cat?.key === 'kinderen' || state.cat?.key === 'se-childrens'
+        if (!kidsMode) state.age = ''
+        drawAges(kidsMode)
+        state.effLang = state.lang
+        state.langFallback = false
+        const what = [state.query && `"${state.query}"`, state.cat?.label, state.lang.key && state.lang.label].filter(Boolean).join(' · ')
+        $('#d-heading').textContent = what ? `Resultaten: ${what}` : state.sort === 'new' ? 'Pas toegevoegd' : 'Populaire gratis boeken'
+        startFetch(token)
+    }
+
+    // Eén knop: elke bron die nog meer heeft, levert de volgende pagina
+    function loadMore() {
         const token = state.token
-        const prev = state.results[src]
-        const page = ++state.pages[src]
-        prev.loadingMore = true; render()
-        try {
-            const r = await SEARCHERS[src]({ query: state.query, cat: state.cat, lang: state.lang, page, sort: state.sort, age: state.age })
-            if (token !== state.token) return
-            const known = new Set(prev.items.map(i => i.id))
-            const fresh = r.items.filter(i => !known.has(i.id))
-            // Niets nieuws erbij: dan is deze bron op, ook als de site anders beweert
-            state.results[src] = { ...r, total: r.total || prev.total, items: [...prev.items, ...fresh], more: r.more && fresh.length > 0 }
-            rememberSeen(src, fresh)
-        } catch { prev.loadingMore = false; api.toast('Meer laden lukte niet.', { error: true }) }
+        const srcs = activeSources().filter(s => state.more[s])
+        if (!srcs.length) return
+        state.flushed = false
+        for (const s of srcs) fetchFrom(s, ++state.pages[s], token)
+        setTimeout(() => { if (token === state.token && !state.flushed) flush() }, 2500)
         render()
     }
 
@@ -531,52 +721,42 @@ export function initDiscover(api) {
             <div class="d-author">${esc(item.author || item.year || '')}</div></button>`
     }
 
-    function sectionHTML(src) {
-        const r = state.results[src]
-        const meta = SOURCES[src]
-        let body
-        if (r === 'loading') body = `<div class="d-loading">Zoeken…</div>`
-        else if ((!r || r.error) && src === 'storyweaver') {
+    function render() {
+        if (!state.list) return
+        const loading = activeSources().filter(s => state.status[s] === 'loading')
+        const failed = activeSources().filter(s => state.status[s] === 'error')
+        const have = owned()
+        let html = ''
+        if (state.langFallback) html += `<div class="info-block">Geen ${esc(state.lang.label.toLowerCase())}e boeken gevonden${state.cat ? ` bij ${esc(state.cat.label)}` : ''}. Hieronder dezelfde keuze in alle talen.</div>`
+        if (state.list.length) html += `<div class="d-row">${state.list.map(i => cardHTML(i, have.has(i.id))).join('')}</div>`
+        else if (loading.length || !state.flushed) html += `<div class="d-loading">Zoeken…</div>`
+        else if (!state.langFallback || settled()) html += `<div class="d-empty">Niets gevonden. Probeer een ander woord, een andere categorie of <b>Alle bronnen</b>.</div>`
+        if (state.list.length && loading.length) html += `<div class="d-loading">Nog even zoeken bij ${loading.map(s => esc(SOURCES[s].label)).join(', ')}…</div>`
+        if (!loading.length && activeSources().some(s => state.more[s])) html += `<button class="btn ghost d-more" data-more>Meer laden</button>`
+        if (failed.length && !loading.length) html += `<p class="d-note">Nu niet bereikbaar: ${failed.map(s => esc(SOURCES[s].label)).join(', ')}. Probeer het later nog eens.</p>`
+        if (isActive('storyweaver') && state.status.storyweaver === 'error') {
             const p = new URLSearchParams({ language: SW_LANG[state.lang.key] ?? 'Dutch' })
             if (state.age) p.set('level', state.age)
             if (state.query) p.set('query', state.query)
-            body = `<div class="info-block">StoryWeaver kon ik nu niet in de app inlezen. Je kunt de prentenboeken wel direct op hun site bekijken${state.age ? ` (leesniveau ${state.age})` : ''}.
+            html += `<div class="info-block">De prentenboeken van StoryWeaver kon ik nu niet in de app inlezen. Je kunt ze wel direct op hun site bekijken${state.age ? ` (leesniveau ${state.age})` : ''}.
                 <div style="margin-top:10px"><a class="btn primary" href="https://storyweaver.org.in/nl/stories?${p}" target="_blank" rel="noopener">Prentenboeken bekijken op StoryWeaver</a></div></div>`
         }
-        else if (!r || r.error) body = `<div class="d-empty">${esc(meta.label)} reageert nu niet (of te traag). Probeer het later nog eens.</div>`
-        else if (!r.items.length && src === 'standard' && state.lang.key && state.lang.key !== 'en') body = `<div class="d-empty">Standard Ebooks heeft alleen Engelse boeken. Kies bij de talen <b>Engels</b> of <b>Alle talen</b>.</div>`
-        else if (!r.items.length) body = `<div class="d-empty">Niets gevonden bij ${esc(meta.label)}.</div>`
-        else {
-            const have = owned()
-            body = `<div class="d-row">${r.items.map(i => cardHTML(i, have.has(i.id))).join('')}</div>
-                ${r.more ? `<button class="btn ghost d-more" data-more="${src}" ${r.loadingMore ? 'disabled' : ''}>${r.loadingMore ? 'Laden…' : 'Meer laden'}</button>` : ''}`
-        }
-        const count = r && r.total ? ` <span class="d-count">${r.total.toLocaleString('nl-NL')}</span>` : ''
-        return `<section class="d-section"><h3>${esc(meta.label)}${count}</h3><p class="d-note">${esc(meta.note)}</p>${body}</section>`
-    }
-
-    function render() {
-        const sale = state.results.sale
-        $('#d-results').innerHTML = SOURCE_KEYS.filter(s => state.results[s] != null).map(sectionHTML).join('') + (sale ? `
+        const sale = state.sale
+        if (sale) html += `
             <section class="d-section sale"><h3>Ook te koop</h3>
             <p class="d-note">Nieuwere boeken. Tik erop om ze bij een winkel te bekijken; je betaalt daar zelf.</p>
             ${sale === 'loading' ? '<div class="d-loading">Zoeken…</div>'
                 : sale.items.length ? `<div class="d-row">${sale.items.map(i => cardHTML(i, false)).join('')}</div>`
                 : '<div class="d-empty">Geen nieuwere boeken gevonden.</div>'}
-            </section>` : '')
+            </section>`
+        $('#d-results').innerHTML = html
     }
 
-    const findItem = id => {
-        for (const src of [...SOURCE_KEYS, 'sale']) {
-            const r = state.results[src]
-            const it = r?.items?.find(i => i.id === id)
-            if (it) return it
-        }
-    }
+    const findItem = id => state.list?.find(i => i.id === id) ?? (state.sale?.items ?? []).find(i => i.id === id)
 
     $('#d-results').addEventListener('click', e => {
         const more = e.target.closest('[data-more]')
-        if (more) return loadMore(more.dataset.more)
+        if (more) return loadMore()
         const card = e.target.closest('.d-card')
         if (card) showItem(findItem(card.dataset.id))
     })

@@ -1,6 +1,6 @@
 // Service worker: zorgt dat de app ook zonder internet werkt.
 // Boeken staan hier NIET in; die staan in de opslag van de app op het apparaat.
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const CACHE = `jl-app-${VERSION}`
 const FONT_CACHE = 'jl-fonts'
 const INBOX = 'jl-share-inbox'
@@ -72,7 +72,8 @@ self.addEventListener('fetch', e => {
     // App-bestanden: online altijd eerst de nieuwste versie (langs de browsercache heen),
     // de opgeslagen kopie alleen als er geen of te traag internet is.
     e.respondWith((async () => {
-        const cache = await caches.open(CACHE)
+        // De boekencatalogus (data/) apart bewaren: die blijft staan bij een nieuwe app-versie
+        const cache = await caches.open(url.pathname.includes('/data/') ? 'jl-data' : CACHE)
         const isPage = req.mode === 'navigate'
         const key = isPage ? 'index.html' : req
         const fresh = fetch(isPage ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' }))
