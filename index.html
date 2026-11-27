@@ -118,6 +118,7 @@
 <section id="reader" class="screen" aria-label="Lezer">
   <div id="viewer"></div>
   <div id="paper" class="paper-layer" aria-hidden="true"></div>
+  <div id="eink-flash" aria-hidden="true"></div>
   <div id="light-warmth" class="light-layer"></div>
   <div id="light-dim" class="light-layer"></div>
 
@@ -195,7 +196,9 @@
         <button data-v="papier" class="chip theme-papier">Papier</button>
         <button data-v="sepia" class="chip theme-sepia">Sepia</button>
         <button data-v="nacht" class="chip theme-nacht">Nacht</button>
+        <button data-v="eink" class="chip theme-eink">E-ink</button>
       </div>
+      <label class="toggle eink-only"><input type="checkbox" id="set-einkFlash"><span>Verversflits (zoals een echte e-reader)</span></label>
     </div>
     <div class="setting">
       <div class="setting-label">Papiergevoel</div>

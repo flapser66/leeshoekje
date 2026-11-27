@@ -17,7 +17,7 @@ const pct = f => `${Math.round((f ?? 0) * 100)}%`
 
 const DEFAULTS = {
     theme: 'papier', font: 'original', fontSize: 100, lineHeight: 1.5, margin: 5,
-    justify: true, flow: 'paginated', columns: 'auto', warmth: 0, dim: 0, paper: 'echt',
+    justify: true, flow: 'paginated', columns: 'auto', warmth: 0, dim: 0, paper: 'echt', einkFlash: true,
     sort: 'recent', filter: 'all', appTheme: 'auto',
 }
 let settings = S.loadSettings(DEFAULTS)
@@ -410,6 +410,7 @@ const THEMES = {
     papier: { bg: '#e9e1d0', fg: '#2b2620', link: '#8a4a1f' },
     sepia: { bg: '#f4e8cf', fg: '#4a3624', link: '#8a4a1f' },
     nacht: { bg: '#11141c', fg: '#cfcac0', link: '#8fb4ff' },
+    eink: { bg: '#e3e1db', fg: '#121212', link: '#121212' },
 }
 const FONTS = {
     original: null,
@@ -449,7 +450,11 @@ function readerCSS() {
     img, svg, video { max-width: 100%; }
     pre { white-space: pre-wrap !important; }
     aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[epub|type~="note"] { display: none; }
-    ::selection { background: rgba(242, 154, 82, .4); }`
+    ::selection { background: rgba(242, 154, 82, .4); }
+    ${settings.theme === 'eink' ? `
+    img, svg, video { filter: grayscale(1) contrast(1.08); }
+    a:link, a:visited { text-decoration: underline !important; }
+    ::selection { background: rgba(0, 0, 0, .18); }` : ''}`
 }
 
 function applyReaderTheme() {
@@ -595,9 +600,23 @@ function leaveReader() {
 }
 $('#r-back').onclick = leaveReader
 
+// e-readers verversen het scherm om de paar bladzijden met een korte zwarte flits
+let einkTurns = 0, einkLastPage = null
+function einkRefresh(d) {
+    const page = `${d.section?.current ?? d.index}:${d.location?.current ?? d.fraction}`
+    if (page === einkLastPage) return
+    const first = einkLastPage === null
+    einkLastPage = page
+    if (first || settings.theme !== 'eink' || !settings.einkFlash) return
+    if (++einkTurns % 6) return
+    const f = $('#eink-flash')
+    f.classList.remove('go'); void f.offsetWidth; f.classList.add('go')
+}
+
 function onRelocate(e) {
     if (!R) return
     updatePaper()
+    einkRefresh(e.detail)
     const d = e.detail
     R.loc = d
     const f = d.fraction ?? 0
@@ -1005,6 +1024,8 @@ function syncStyleControls() {
         for (const b of $$(`#set-${group} button`)) b.classList.toggle('active', b.dataset.v === String(settings[group]))
     for (const k of ['fontSize', 'lineHeight', 'margin', 'warmth', 'dim']) $(`#set-${k}`).value = settings[k]
     $('#set-justify').checked = settings.justify
+    $('#set-einkFlash').checked = settings.einkFlash
+    $('#sheet-style').classList.toggle('eink', settings.theme === 'eink')
     const disabled = !!R?.fixed
     for (const el of $$('#set-font button, #set-fontSize, #set-lineHeight, #set-margin, #set-justify, #set-flow button, #set-columns button, [data-step]'))
         el.disabled = disabled
@@ -1024,6 +1045,7 @@ for (const k of ['fontSize', 'lineHeight', 'margin']) {
 for (const k of ['warmth', 'dim']) {
     $(`#set-${k}`).addEventListener('input', e => { settings[k] = parseFloat(e.target.value); saveSettings(); applyReaderTheme() })
 }
+$('#set-einkFlash').addEventListener('change', e => { settings.einkFlash = e.target.checked; saveSettings() })
 $('#set-justify').addEventListener('change', e => { settings.justify = e.target.checked; saveSettings(); applyReaderSettings() })
 for (const b of $$('[data-step]')) {
     b.addEventListener('click', () => {

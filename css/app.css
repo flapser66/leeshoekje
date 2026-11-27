@@ -190,6 +190,7 @@ select { font: inherit; color: var(--text); background: var(--card); border: 1px
 }
 #reader[data-theme="papier"] { --r-bg: #e9e1d0; --r-fg: #2b2620; --r-muted: rgba(43, 38, 32, .5); --r-bar: rgba(233, 225, 208, .95); --r-line: rgba(0, 0, 0, .1); }
 #reader[data-theme="sepia"] { --r-bg: #f4e8cf; --r-fg: #4a3624; --r-muted: rgba(74, 54, 36, .55); --r-bar: rgba(244, 232, 207, .95); --r-line: rgba(74, 54, 36, .15); }
+#reader[data-theme="eink"] { --r-bg: #e3e1db; --r-fg: #121212; --r-muted: rgba(18, 18, 18, .62); --r-bar: #e3e1db; --r-line: rgba(18, 18, 18, .35); }
 #reader[data-theme="nacht"] { --r-bg: #11141c; --r-fg: #cfcac0; --r-muted: rgba(207, 202, 192, .45); --r-bar: rgba(24, 28, 39, .95); --r-line: rgba(255, 255, 255, .1); color-scheme: dark; }
 
 #viewer { position: absolute; inset: calc(var(--safe-t) + 34px) var(--safe-r) calc(var(--safe-b) + 30px) var(--safe-l); }
@@ -221,6 +222,18 @@ select { font: inherit; color: var(--text); background: var(--card); border: 1px
     linear-gradient(to right, transparent 44%, rgba(70, 45, 20, .07) 48%, rgba(70, 45, 20, .14) 49.7%, rgba(70, 45, 20, .18) 50%, rgba(70, 45, 20, .14) 50.3%, rgba(70, 45, 20, .07) 52%, transparent 56%),
     radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(80, 55, 25, .13) 100%);
 }
+/* e-ink: een mat, grijs scherm met heel fijne korrel, zonder vlekken, randen of rug */
+#reader[data-theme="eink"] .paper-layer::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .2 0 0 0 0 .2 .7 0 0 0 -.33'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+#reader[data-theme="eink"] .paper-layer::after { display: none; }
+/* geen glas en geen animaties in de balken: e-ink tekent gewoon opnieuw */
+#reader[data-theme="eink"] .r-bar { backdrop-filter: none; -webkit-backdrop-filter: none; transition: none; }
+#reader[data-theme="eink"] .light-layer { transition: none; }
+#eink-flash { position: absolute; inset: 0; z-index: 20; pointer-events: none; background: #000; opacity: 0; }
+#eink-flash.go { animation: eink-flash .32s steps(1, end); }
+@keyframes eink-flash { 0% { opacity: 1; background: #000; } 40% { opacity: 1; background: #fff; } 75% { opacity: .5; background: #fff; } 100% { opacity: 0; } }
 #reader[data-theme="dag"] .paper-layer::before { opacity: .6; }
 /* 's nachts alleen een vleugje korrel, licht in plaats van donker */
 #reader[data-theme="nacht"] .paper-layer { filter: invert(1); }
@@ -314,6 +327,9 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .theme-papier { background: #e9e1d0; color: #2b2620; }
 .theme-sepia { background: #f4e8cf; color: #4a3624; }
 .theme-nacht { background: #11141c; color: #cfcac0; }
+.theme-eink { background: #e3e1db; color: #121212; }
+.eink-only { display: none; margin-top: 12px; }
+#sheet-style.eink .eink-only { display: inline-flex; }
 .f-serif { font-family: Georgia, 'Iowan Old Style', serif; }
 .f-literata { font-family: 'Literata', Georgia, serif; }
 .f-sans { font-family: system-ui, sans-serif; }
