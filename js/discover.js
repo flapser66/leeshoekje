@@ -333,6 +333,19 @@ const STORES = [
     { label: 'Tweedehands', url: q => `https://www.boekwinkeltjes.nl/s/?q=${encodeURIComponent(q)}` },
 ]
 
+// Plaatje laadt niet: bij Gutenberg eerst de officiële spiegelserver proberen
+// (gutenberg.org ligt soms plat), anders het kaartje met de titel.
+const COVER_MIRRORS = { 'www.gutenberg.org': 'gutenberg.pglaf.org', 'gutenberg.org': 'gutenberg.pglaf.org' }
+window.jlCoverFail = img => {
+    try {
+        const u = new URL(img.src)
+        const alt = COVER_MIRRORS[u.hostname]
+        if (alt && !img.dataset.mirror) { img.dataset.mirror = '1'; u.hostname = alt; img.src = u.href; return }
+    } catch { }
+    if (img.dataset.t) img.replaceWith(Object.assign(document.createElement('div'), { className: 'd-nocover', textContent: img.dataset.t }))
+    else img.remove()
+}
+
 // ================= scherm =================
 export function initDiscover(api) {
     const state = {
@@ -475,7 +488,7 @@ export function initDiscover(api) {
 
     function cardHTML(item, have) {
         const cover = item.cover
-            ? `<img src="${esc(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'d-nocover',textContent:this.dataset.t}))" data-t="${esc(item.title.slice(0, 60))}">`
+            ? `<img src="${esc(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="jlCoverFail(this)" data-t="${esc(item.title.slice(0, 60))}">`
             : `<div class="d-nocover">${esc(item.title.slice(0, 60))}</div>`
         return `<button class="d-card" data-id="${esc(item.id)}">
             <div class="d-cover">${cover}${have ? '<span class="badge done">In kast</span>' : isNew(item) ? '<span class="badge">Nieuw</span>' : ''}</div>
@@ -538,7 +551,7 @@ export function initDiscover(api) {
         const have = owned().has(item.id)
         const d = api.openDialog(`
             <div class="detail-head">
-                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer" onerror="jlCoverFail(this)">` : ''}</div>
                 <div style="min-width:0">
                     <h3>${esc(item.title)}</h3>
                     <p style="margin:0">${esc(item.author || 'Onbekende schrijver')}</p>
@@ -612,7 +625,7 @@ export function initDiscover(api) {
         const q = [item.title, item.author?.split(',')[0]].filter(Boolean).join(' ')
         const d = api.openDialog(`
             <div class="detail-head">
-                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+                <div class="cover d-detail-cover">${item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer" onerror="jlCoverFail(this)">` : ''}</div>
                 <div style="min-width:0"><h3>${esc(item.title)}</h3><p style="margin:0">${esc(item.author)}</p>
                 ${item.year ? `<p style="margin:6px 0 0">Eerste uitgave: ${esc(item.year)}</p>` : ''}</div>
             </div>
