@@ -7,7 +7,7 @@ import {
     formatTitle, formatAuthor, makeThumbnail, titleFromFileName,
 } from './convert.js'
 
-const APP_VERSION = '1.0.2'
+const APP_VERSION = '1.0.3'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -193,7 +193,10 @@ $('#filter-tabs').addEventListener('click', e => {
 $('#lib-sort').addEventListener('change', e => { settings.sort = e.target.value; saveSettings(); renderLibrary() })
 $('#lib-search').addEventListener('input', debounce(renderLibrary, 150))
 
-const fmtSize = n => n > 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} kB`
+const fmtSize = n => !n ? '0 MB'
+    : n >= 1073741824 ? `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`
+    : n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB`
+    : `${Math.max(1, Math.round(n / 1024))} kB`
 const fmtDate = t => t ? new Date(t).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }) : 'nog niet'
 
 async function bookMenu(id) {
