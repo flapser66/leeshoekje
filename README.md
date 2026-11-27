@@ -1,0 +1,33 @@
+# Jaspers leeshoekje
+
+Een eigen e-reader die in de browser draait en die je als app op je tablet zet (iPad of Android).
+
+**Je boeken blijven op je tablet.** Ze worden bewaard in de map *Boeken* in de opslag van de app op het apparaat zelf. Er gaat niets naar internet. Op internet staat alleen de app zelf, niet je boeken.
+
+## Wat hij kan
+- Boekenkast met omslagen, "Verder lezen", zoeken, sorteren en filteren (Bezig, Nieuw, Uitgelezen)
+- Bladeren door links of rechts te tikken of te vegen. In het midden tikken toont het menu.
+- Inhoudsopgave, zoeken in het boek, bladwijzers
+- Markeren in vier kleuren, met notities
+- Thema's (Dag, Papier, Sepia, Nacht), lettertypes, lettergrootte, regelafstand, marges, uitvullen
+- Bladzijden of scrollen, twee kolommen in liggende stand
+- Leeslicht: warmte en dimmen
+- Voortgang in procenten en de resterende leestijd per hoofdstuk
+- Werkt offline zodra hij één keer geladen is
+- Android: boeken via **Delen → Leeshoekje** naar de app sturen (als de app geïnstalleerd is)
+
+## Formaten
+EPUB, Kobo EPUB (kepub), MOBI, AZW, AZW3, FB2, FBZ, CBZ, PDF, TXT, Markdown, HTML, DOCX, ODT, RTF en afbeeldingen.
+
+Niet mogelijk: boeken met DRM (kopieerbeveiliging) uit winkels, CBR, CB7, DjVu, LIT, oude .doc-bestanden.
+
+## Op je tablet zetten
+- **iPad (Safari):** open de link, tik op het deel-icoon en kies *Zet op beginscherm*.
+- **Android (Chrome):** open de link, tik op ⋮ en kies *App installeren*.
+
+## Techniek
+Statische webapp zonder build-stap. Voor het weergeven van boeken gebruikt hij [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT, vaste versie `78914ae`, met PDF.js) en voor Word-bestanden [mammoth.js](https://github.com/mwilliamson/mammoth.js) (BSD-2). Ook lokaal te testen met:
+
+```
+python -m http.server 8765
+```

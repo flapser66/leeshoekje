@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jaspers leeshoekje</title>
+<meta name="description" content="Jaspers eigen e-reader. Boeken blijven op het apparaat.">
+<meta name="theme-color" content="#14213d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Leeshoekje">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ============ BOEKENKAST ============ -->
+<section id="library" class="screen active" aria-label="Boekenkast">
+  <header class="lib-header">
+    <div class="brand">
+      <img src="icons/logo.svg" alt="" class="brand-logo">
+      <div>
+        <h1 class="wordmark"><span class="wm-small">Jaspers</span> <em>leeshoekje</em></h1>
+        <p id="greeting" class="greeting">Welkom</p>
+      </div>
+    </div>
+    <div class="lib-actions">
+      <button class="icon-btn" id="btn-lib-settings" aria-label="Over en opslag" title="Over en opslag">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+      <button class="btn primary" id="btn-add">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Boek toevoegen</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="continue" class="continue" hidden></div>
+
+  <div class="lib-toolbar" id="lib-toolbar" hidden>
+    <div class="tabs" role="tablist" id="filter-tabs">
+      <button role="tab" data-filter="all" class="active">Alles</button>
+      <button role="tab" data-filter="reading">Bezig</button>
+      <button role="tab" data-filter="new">Nieuw</button>
+      <button role="tab" data-filter="done">Uitgelezen</button>
+    </div>
+    <div class="toolbar-right">
+      <label class="search-field">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="lib-search" placeholder="Zoek titel of schrijver" autocomplete="off">
+      </label>
+      <select id="lib-sort" aria-label="Sorteren">
+        <option value="recent">Laatst gelezen</option>
+        <option value="added">Laatst toegevoegd</option>
+        <option value="title">Titel</option>
+        <option value="author">Schrijver</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="shelf" class="shelf"></div>
+
+  <div id="empty" class="empty" hidden>
+    <img src="icons/logo.svg" alt="" class="empty-logo">
+    <h2>Je boekenkast is nog leeg</h2>
+    <p>Tik op <strong>Boek toevoegen</strong> en kies een of meer boeken op je tablet.
+      Ze worden alleen in deze app bewaard, op dit apparaat.</p>
+    <button class="btn primary big" id="btn-add-empty">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Eerste boek toevoegen</span>
+    </button>
+    <p class="formats" id="formats-empty"></p>
+  </div>
+
+  <input type="file" id="file-input" multiple hidden>
+</section>
+
+<!-- ============ LEZER ============ -->
+<section id="reader" class="screen" aria-label="Lezer">
+  <div id="viewer"></div>
+  <div id="light-warmth" class="light-layer"></div>
+  <div id="light-dim" class="light-layer"></div>
+
+  <div class="r-quiet r-quiet-top"><span id="q-title"></span></div>
+  <div class="r-quiet r-quiet-bottom"><span id="q-left"></span><span id="q-right"></span></div>
+
+  <header class="r-bar r-top" id="r-top">
+    <button class="icon-btn" id="r-back" aria-label="Terug naar boekenkast">
+      <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div class="r-titles">
+      <div id="r-title" class="r-title"></div>
+      <div id="r-author" class="r-author"></div>
+    </div>
+    <button class="icon-btn" id="r-btn-toc" aria-label="Inhoud en notities">
+      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+    </button>
+    <button class="icon-btn" id="r-btn-search" aria-label="Zoeken in boek">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    </button>
+    <button class="icon-btn" id="r-btn-bookmark" aria-label="Bladwijzer">
+      <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+    </button>
+    <button class="icon-btn" id="r-btn-style" aria-label="Lettertype en weergave">
+      <span class="aa">Aa</span>
+    </button>
+  </header>
+
+  <footer class="r-bar r-bottom" id="r-bottom">
+    <div class="r-chapter" id="r-chapter"></div>
+    <div class="r-progress-row">
+      <button class="icon-btn small" id="r-prev" aria-label="Vorige pagina"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <input type="range" id="r-slider" min="0" max="1" step="0.0005" value="0" aria-label="Voortgang">
+      <button class="icon-btn small" id="r-next" aria-label="Volgende pagina"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+    </div>
+    <div class="r-stats"><span id="r-percent">0%</span><span id="r-time"></span></div>
+  </footer>
+
+  <!-- Inhoud / bladwijzers / markeringen -->
+  <aside class="drawer" id="drawer-toc" aria-label="Inhoud">
+    <div class="drawer-head">
+      <div class="tabs small" id="toc-tabs">
+        <button data-tab="toc" class="active">Inhoud</button>
+        <button data-tab="bookmarks">Bladwijzers</button>
+        <button data-tab="notes">Markeringen</button>
+      </div>
+      <button class="icon-btn" data-close aria-label="Sluiten"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <nav id="toc-list" class="toc-list" data-pane="toc"></nav>
+      <div id="bookmark-list" class="note-list" data-pane="bookmarks" hidden></div>
+      <div id="note-list" class="note-list" data-pane="notes" hidden></div>
+    </div>
+  </aside>
+
+  <!-- Zoeken -->
+  <aside class="drawer right" id="drawer-search" aria-label="Zoeken">
+    <div class="drawer-head">
+      <label class="search-field grow">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="book-search" placeholder="Zoek in dit boek" autocomplete="off" enterkeyhint="search">
+      </label>
+      <button class="icon-btn" data-close aria-label="Sluiten"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="drawer-body"><div id="search-status" class="muted"></div><div id="search-results" class="search-results"></div></div>
+  </aside>
+
+  <!-- Weergave -->
+  <div class="sheet" id="sheet-style" aria-label="Weergave">
+    <div class="sheet-grip"></div>
+    <div class="setting">
+      <div class="setting-label">Thema</div>
+      <div class="chips" id="set-theme">
+        <button data-v="dag" class="chip theme-dag">Dag</button>
+        <button data-v="papier" class="chip theme-papier">Papier</button>
+        <button data-v="sepia" class="chip theme-sepia">Sepia</button>
+        <button data-v="nacht" class="chip theme-nacht">Nacht</button>
+      </div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Lettertype</div>
+      <div class="chips" id="set-font">
+        <button data-v="original" class="chip">Origineel</button>
+        <button data-v="serif" class="chip f-serif">Klassiek</button>
+        <button data-v="literata" class="chip f-literata">Literata</button>
+        <button data-v="sans" class="chip f-sans">Modern</button>
+        <button data-v="atkinson" class="chip f-atkinson">Extra leesbaar</button>
+      </div>
+    </div>
+    <div class="setting row">
+      <div class="setting-label">Grootte</div>
+      <button class="icon-btn small" data-step="fontSize" data-d="-10" aria-label="Kleiner">A−</button>
+      <input type="range" id="set-fontSize" min="70" max="220" step="5">
+      <button class="icon-btn small" data-step="fontSize" data-d="10" aria-label="Groter">A+</button>
+    </div>
+    <div class="setting row">
+      <div class="setting-label">Regelafstand</div>
+      <input type="range" id="set-lineHeight" min="1.1" max="2.2" step="0.05">
+    </div>
+    <div class="setting row">
+      <div class="setting-label">Marges</div>
+      <input type="range" id="set-margin" min="0" max="12" step="1">
+    </div>
+    <div class="setting row two">
+      <label class="toggle"><input type="checkbox" id="set-justify"><span>Uitvullen</span></label>
+      <div class="chips compact" id="set-flow">
+        <button data-v="paginated" class="chip">Bladzijden</button>
+        <button data-v="scrolled" class="chip">Scrollen</button>
+      </div>
+    </div>
+    <div class="setting row two">
+      <div class="chips compact" id="set-columns">
+        <button data-v="auto" class="chip">Twee kolommen liggend</button>
+        <button data-v="1" class="chip">Altijd één kolom</button>
+      </div>
+    </div>
+    <div class="setting-sep">Leeslicht</div>
+    <div class="setting row">
+      <div class="setting-label">Warmte</div>
+      <input type="range" id="set-warmth" min="0" max="100" step="5">
+    </div>
+    <div class="setting row">
+      <div class="setting-label">Dimmen</div>
+      <input type="range" id="set-dim" min="0" max="70" step="5">
+    </div>
+  </div>
+
+  <!-- Selectie-menu -->
+  <div class="sel-pop" id="sel-pop" hidden>
+    <button class="dot" data-color="yellow" aria-label="Geel markeren"></button>
+    <button class="dot" data-color="green" aria-label="Groen markeren"></button>
+    <button class="dot" data-color="blue" aria-label="Blauw markeren"></button>
+    <button class="dot" data-color="pink" aria-label="Roze markeren"></button>
+    <span class="sep"></span>
+    <button class="txt" data-act="note">Notitie</button>
+    <button class="txt" data-act="copy">Kopieer</button>
+    <button class="txt" data-act="search">Zoek</button>
+  </div>
+</section>
+
+<!-- Dialoog (details, notitie, bevestigen) -->
+<div class="scrim" id="scrim"></div>
+<div class="dialog" id="dialog" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

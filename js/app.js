@@ -1,0 +1,1043 @@
+import '../lib/foliate-js/view.js'
+import { Overlayer } from '../lib/foliate-js/overlayer.js'
+import * as CFI from '../lib/foliate-js/epubcfi.js'
+import * as S from './store.js'
+import {
+    openBookFile, formatInfo, FriendlyError, SUPPORTED_LIST,
+    formatTitle, formatAuthor, makeThumbnail, titleFromFileName,
+} from './convert.js'
+
+const APP_VERSION = '1.0.2'
+const $ = s => document.querySelector(s)
+const $$ = s => [...document.querySelectorAll(s)]
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms) } }
+const pct = f => `${Math.round((f ?? 0) * 100)}%`
+
+const DEFAULTS = {
+    theme: 'papier', font: 'original', fontSize: 100, lineHeight: 1.5, margin: 5,
+    justify: true, flow: 'paginated', columns: 'auto', warmth: 0, dim: 0,
+    sort: 'recent', filter: 'all', appTheme: 'auto',
+}
+let settings = S.loadSettings(DEFAULTS)
+const saveSettings = () => S.saveSettings(settings)
+
+// ================= algemeen =================
+let toastTimer
+function toast(msg, { error = false, ms = 3200 } = {}) {
+    const t = $('#toast')
+    t.textContent = msg
+    t.classList.toggle('error', error)
+    t.classList.add('show')
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => t.classList.remove('show'), ms)
+}
+const hideToast = () => $('#toast').classList.remove('show')
+
+let dialogResolve = null
+function openDialog(html) {
+    const d = $('#dialog')
+    d.innerHTML = html
+    $('#scrim').classList.add('show')
+    d.classList.add('show')
+    return d
+}
+function closeDialog(value) {
+    $('#dialog').classList.remove('show')
+    $('#scrim').classList.remove('show')
+    const r = dialogResolve
+    dialogResolve = null
+    r?.(value)
+}
+$('#scrim').addEventListener('click', () => closeDialog(false))
+
+function confirmDialog(title, text, okLabel = 'OK', danger = false) {
+    return new Promise(resolve => {
+        dialogResolve = resolve
+        const d = openDialog(`<h3>${esc(title)}</h3><p>${esc(text)}</p>
+            <div class="actions"><button class="btn ghost" data-no>Annuleren</button>
+            <button class="btn ${danger ? 'danger' : 'primary'}" data-yes>${esc(okLabel)}</button></div>`)
+        d.querySelector('[data-no]').onclick = () => closeDialog(false)
+        d.querySelector('[data-yes]').onclick = () => closeDialog(true)
+    })
+}
+
+function showScreen(name) {
+    for (const s of $$('.screen')) s.classList.toggle('active', s.id === name)
+    updateThemeColor()
+}
+
+function applyAppTheme() {
+    const root = document.documentElement
+    if (settings.appTheme === 'auto') delete root.dataset.theme
+    else root.dataset.theme = settings.appTheme
+    updateThemeColor()
+}
+function updateThemeColor() {
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if ($('#reader').classList.contains('active')) meta.content = THEMES[settings.theme].bg
+    else meta.content = getComputedStyle(document.body).backgroundColor || '#14213d'
+}
+
+// ================= boekenkast =================
+let books = []
+
+const PALETTE = ['#355c7d', '#6c5b7b', '#b05a73', '#2a6f6a', '#8a5a44', '#3d5a80', '#6f4a8e', '#4f6f52', '#9c4f2e', '#264653', '#7a3e48', '#41548a']
+const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h) }
+
+function coverHTML(b) {
+    if (b.cover) return `<div class="cover"><img src="${b.cover}" alt="" loading="lazy"></div>`
+    const color = PALETTE[hash(b.title + b.author) % PALETTE.length]
+    return `<div class="cover generated" style="--gen: linear-gradient(160deg, rgba(255,255,255,.10), rgba(0,0,0,.28)), ${color}">
+        <div><div class="g-title">${esc(b.title)}</div><div class="g-orn"></div></div>
+        <div class="g-author">${esc(b.author || b.format)}</div></div>`
+}
+
+const isDone = b => b.finished || b.progress >= 0.995
+const statusOf = b => isDone(b) ? 'done' : b.lastRead ? 'reading' : 'new'
+
+function greeting() {
+    const h = new Date().getHours()
+    return h < 6 ? 'Goedenacht' : h < 12 ? 'Goedemorgen' : h < 18 ? 'Goedemiddag' : 'Goedenavond'
+}
+
+async function refreshLibrary() {
+    books = await S.getAllBooks()
+    renderLibrary()
+}
+
+function renderLibrary() {
+    $('#greeting').textContent = greeting()
+    const has = books.length > 0
+    $('#empty').hidden = has
+    $('#lib-toolbar').hidden = !has
+    $('#shelf').hidden = !has
+
+    // verder lezen
+    const current = books.filter(b => b.lastRead && !isDone(b)).sort((a, b) => b.lastRead - a.lastRead)[0]
+    const cont = $('#continue')
+    cont.hidden = !current
+    if (current) {
+        cont.innerHTML = `${coverHTML(current)}
+            <div class="continue-info">
+                <div class="continue-kicker">Verder lezen</div>
+                <div class="continue-title">${esc(current.title)}</div>
+                <div class="continue-author">${esc(current.author)}</div>
+                <div class="continue-bar"><i style="width:${pct(current.progress)}"></i></div>
+                <div class="continue-meta">${pct(current.progress)} gelezen${current.chapter ? ` · ${esc(current.chapter)}` : ''}</div>
+            </div>
+            <button class="btn">Lees verder</button>`
+        cont.onclick = () => openReader(current.id)
+    }
+
+    // filter, zoek en sorteer
+    const q = $('#lib-search').value.trim().toLowerCase()
+    let list = books.filter(b => settings.filter === 'all' || statusOf(b) === settings.filter)
+    if (q) list = list.filter(b => `${b.title} ${b.author}`.toLowerCase().includes(q))
+    const by = {
+        recent: (a, b) => (b.lastRead || b.added) - (a.lastRead || a.added),
+        added: (a, b) => b.added - a.added,
+        title: (a, b) => a.title.localeCompare(b.title, 'nl'),
+        author: (a, b) => (a.author || '~').localeCompare(b.author || '~', 'nl') || a.title.localeCompare(b.title, 'nl'),
+    }
+    list.sort(by[settings.sort] ?? by.recent)
+
+    for (const t of $$('#filter-tabs button')) t.classList.toggle('active', t.dataset.filter === settings.filter)
+    $('#lib-sort').value = settings.sort
+
+    const shelf = $('#shelf')
+    if (has && !list.length) {
+        shelf.innerHTML = `<p class="muted" style="grid-column:1/-1;color:var(--muted)">Geen boeken gevonden.</p>`
+        return
+    }
+    shelf.innerHTML = list.map(b => {
+        const st = statusOf(b)
+        const badge = st === 'new' ? '<span class="badge">Nieuw</span>' : st === 'done' ? '<span class="badge done">Uit</span>' : ''
+        return `<div class="book" data-id="${b.id}">
+            <div style="position:relative">${coverHTML(b)}${badge}
+                <button class="book-more" data-more aria-label="Meer over ${esc(b.title)}"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
+            </div>
+            <div class="book-info">
+                <div class="book-title">${esc(b.title)}</div>
+                <div class="book-author">${esc(b.author || b.format)}</div>
+                ${st === 'reading' ? `<div class="book-progress"><span class="bar"><i style="width:${pct(b.progress)}"></i></span>${pct(b.progress)}</div>` : ''}
+            </div></div>`
+    }).join('')
+}
+
+// klikken en lang indrukken op een boek
+let pressTimer = null, pressed = false
+$('#shelf').addEventListener('pointerdown', e => {
+    const el = e.target.closest('.book')
+    if (!el || e.target.closest('[data-more]')) return
+    pressed = false
+    pressTimer = setTimeout(() => { pressed = true; bookMenu(el.dataset.id) }, 550)
+})
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#shelf').addEventListener(ev, () => clearTimeout(pressTimer))
+$('#shelf').addEventListener('scroll', () => clearTimeout(pressTimer), true)
+$('#library').addEventListener('scroll', () => clearTimeout(pressTimer))
+$('#shelf').addEventListener('contextmenu', e => { if (e.target.closest('.book')) e.preventDefault() })
+$('#shelf').addEventListener('click', e => {
+    const el = e.target.closest('.book')
+    if (!el) return
+    if (e.target.closest('[data-more]')) return bookMenu(el.dataset.id)
+    if (pressed) { pressed = false; return }
+    openReader(el.dataset.id)
+})
+
+$('#filter-tabs').addEventListener('click', e => {
+    const f = e.target.closest('button')?.dataset.filter
+    if (!f) return
+    settings.filter = f; saveSettings(); renderLibrary()
+})
+$('#lib-sort').addEventListener('change', e => { settings.sort = e.target.value; saveSettings(); renderLibrary() })
+$('#lib-search').addEventListener('input', debounce(renderLibrary, 150))
+
+const fmtSize = n => n > 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} kB`
+const fmtDate = t => t ? new Date(t).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }) : 'nog niet'
+
+async function bookMenu(id) {
+    const b = books.find(x => x.id === id) ?? await S.getBook(id)
+    if (!b) return
+    const d = openDialog(`
+        <div class="detail-head">${coverHTML(b)}
+            <div style="min-width:0">
+                <h3>${esc(b.title)}</h3>
+                <p style="margin:0">${esc(b.author || 'Onbekende schrijver')}</p>
+                <dl class="detail-list">
+                    <dt>Formaat</dt><dd>${esc(b.format)}</dd>
+                    <dt>Grootte</dt><dd>${fmtSize(b.size)}</dd>
+                    <dt>Voortgang</dt><dd>${pct(b.progress)}${isDone(b) ? ' (uitgelezen)' : ''}</dd>
+                    <dt>Toegevoegd</dt><dd>${fmtDate(b.added)}</dd>
+                    <dt>Gelezen</dt><dd>${fmtDate(b.lastRead)}</dd>
+                    <dt>Bestand</dt><dd>${esc(b.fileName)}</dd>
+                </dl>
+            </div>
+        </div>
+        <div class="menu-list">
+            <button data-a="read">📖&nbsp; ${b.lastRead ? 'Verder lezen' : 'Beginnen met lezen'}</button>
+            <button data-a="done">${isDone(b) ? '↺&nbsp; Markeer als niet uitgelezen' : '✓&nbsp; Markeer als uitgelezen'}</button>
+            ${b.lastRead ? '<button data-a="restart">⏮&nbsp; Opnieuw beginnen</button>' : ''}
+            <button data-a="save">⤓&nbsp; Kopie van het bestand opslaan</button>
+            <button data-a="delete" class="danger">🗑&nbsp; Verwijderen uit boekenkast</button>
+        </div>`)
+    d.querySelector('.menu-list').onclick = async e => {
+        const a = e.target.closest('button')?.dataset.a
+        if (!a) return
+        if (a === 'read') { closeDialog(); openReader(id) }
+        if (a === 'done') {
+            const done = !isDone(b)
+            await S.updateBook(id, { finished: done, progress: done ? Math.max(b.progress, 1) : Math.min(b.progress, 0.99) })
+            closeDialog(); refreshLibrary()
+        }
+        if (a === 'restart') {
+            await S.updateBook(id, { location: null, progress: 0, finished: false })
+            closeDialog(); openReader(id)
+        }
+        if (a === 'save') {
+            try {
+                const file = await S.loadFile(b)
+                const url = URL.createObjectURL(file)
+                const link = Object.assign(document.createElement('a'), { href: url, download: b.fileName })
+                document.body.append(link); link.click(); link.remove()
+                setTimeout(() => URL.revokeObjectURL(url), 10000)
+            } catch (err) { console.error(err); toast('Het bestand kon niet worden opgeslagen.', { error: true }) }
+        }
+        if (a === 'delete') {
+            closeDialog()
+            const ok = await confirmDialog('Boek verwijderen?',
+                `"${b.title}" en je markeringen en bladwijzers daarin worden van deze tablet verwijderd. Dit kun je niet ongedaan maken. Het originele bestand op je tablet blijft gewoon staan.`,
+                'Verwijderen', true)
+            if (!ok) return
+            await S.deleteBook(b)
+            toast('Boek verwijderd')
+            refreshLibrary()
+        }
+    }
+}
+
+// ---------- boeken toevoegen ----------
+const pickFiles = () => $('#file-input').click()
+$('#btn-add').onclick = pickFiles
+$('#btn-add-empty').onclick = pickFiles
+$('#file-input').addEventListener('change', e => {
+    const files = [...e.target.files]
+    e.target.value = ''
+    importFiles(files)
+})
+
+let importing = false
+async function importFiles(files) {
+    if (!files.length) return
+    if (importing) return toast('Even geduld, ik ben nog bezig met toevoegen.')
+    importing = true
+    let ok = 0
+    const fails = []
+    try {
+        books = await S.getAllBooks()
+        for (const [i, file] of files.entries()) {
+            toast(files.length > 1 ? `Bezig met toevoegen… ${i + 1} van ${files.length}` : `Bezig met toevoegen…`, { ms: 120000 })
+            try { await importOne(file); ok++ }
+            catch (e) {
+                console.error(file.name, e)
+                fails.push({ name: file.name, msg: e instanceof FriendlyError ? e.message : 'Er ging iets mis bij het lezen van dit bestand.' })
+            }
+        }
+    } finally { importing = false }
+    hideToast()
+    await refreshLibrary()
+    if (ok) S.requestPersist()
+    if (fails.length) {
+        openDialog(`<h3>${ok ? `${ok} toegevoegd, ${fails.length} niet gelukt` : 'Niet gelukt'}</h3>
+            ${fails.map(f => `<div class="info-block"><strong>${esc(f.name)}</strong>${esc(f.msg)}</div>`).join('')}
+            <div class="actions"><button class="btn primary" data-ok>OK</button></div>`)
+            .querySelector('[data-ok]').onclick = () => closeDialog()
+    } else if (ok) toast(ok === 1 ? 'Boek toegevoegd aan je boekenkast' : `${ok} boeken toegevoegd`)
+}
+
+async function importOne(file) {
+    if (books.some(b => b.fileName === file.name && b.size === file.size))
+        throw new FriendlyError('Dit boek staat al in je boekenkast.')
+    const book = await openBookFile(file)
+    const title = (formatTitle(book.metadata?.title) || '').trim() || titleFromFileName(file.name)
+    const author = (formatAuthor(book.metadata?.author) || '').trim()
+    let cover = null
+    try { cover = await makeThumbnail(await book.getCover?.()) } catch (e) { console.warn(e) }
+    try { book.destroy?.() } catch {}
+    const id = S.makeId()
+    const storedIn = await S.saveFile(id, file)
+    const meta = {
+        id, title, author, cover, storedIn,
+        fileName: file.name, size: file.size, mime: file.type, format: formatInfo(file.name).label,
+        added: Date.now(), lastRead: 0, progress: 0, location: null, finished: false, chapter: '',
+    }
+    await S.putBook(meta)
+    books.push(meta)
+}
+
+// slepen en neerzetten (handig op een computer)
+let dragDepth = 0
+const dropHint = Object.assign(document.createElement('div'), { className: 'drop-hint', textContent: 'Laat los om toe te voegen', hidden: true })
+document.body.append(dropHint)
+window.addEventListener('dragenter', e => { if ([...e.dataTransfer.types].includes('Files')) { dragDepth++; dropHint.hidden = false } })
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dropHint.hidden = true } })
+window.addEventListener('dragover', e => e.preventDefault())
+window.addEventListener('drop', e => {
+    e.preventDefault(); dragDepth = 0; dropHint.hidden = true
+    if ($('#library').classList.contains('active')) importFiles([...e.dataTransfer.files])
+})
+
+// bestanden die via "Delen" binnenkomen (Android)
+async function checkInbox() {
+    try {
+        if (!('caches' in window)) return
+        const cache = await caches.open('jl-share-inbox')
+        const keys = await cache.keys()
+        if (!keys.length) return
+        const files = []
+        for (const k of keys) {
+            const res = await cache.match(k)
+            const blob = await res.blob()
+            const name = decodeURIComponent(res.headers.get('X-Name') || 'boek')
+            files.push(new File([blob], name, { type: blob.type }))
+            await cache.delete(k)
+        }
+        await importFiles(files)
+    } catch (e) { console.warn('inbox', e) }
+    finally { if (location.search) history.replaceState(history.state, '', location.pathname) }
+}
+
+// ---------- over en opslag ----------
+let installPrompt = null
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e })
+
+$('#btn-lib-settings').onclick = async () => {
+    const est = await S.estimate()
+    const persisted = await S.isPersisted()
+    const total = books.reduce((n, b) => n + (b.size || 0), 0)
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone
+    const d = openDialog(`
+        <div class="detail-head"><img src="icons/logo.svg" alt="" style="width:72px;height:72px;border-radius:18px">
+            <div><h3>Jaspers leeshoekje</h3><p style="margin:0">Versie ${APP_VERSION} · jouw eigen e-reader</p></div></div>
+        <div class="info-block"><strong>Je boeken blijven op deze tablet</strong>
+            ${books.length} ${books.length === 1 ? 'boek' : 'boeken'} (${fmtSize(total)}) in de map <em>Boeken</em> van deze app.
+            Je boeken, markeringen en notities worden niet naar internet gestuurd.
+            ${est?.quota ? `<div class="meter"><i style="width:${Math.min(100, (est.usage / est.quota) * 100).toFixed(1)}%"></i></div>
+            <span style="color:var(--muted);font-size:.85rem">${fmtSize(est.usage || 0)} gebruikt van ${fmtSize(est.quota)} beschikbaar</span>` : ''}
+        </div>
+        <div class="info-block"><strong>${persisted ? '✓ Opslag is vastgezet' : 'Opslag vastzetten'}</strong>
+            ${persisted ? 'De tablet ruimt je boeken niet vanzelf op.'
+                : 'Zo voorkom je dat de tablet je boeken opruimt als de opslag vol raakt. Tip: zet de app op je beginscherm, dan lukt dit het best.'}
+            ${persisted ? '' : '<div style="margin-top:10px"><button class="btn ghost" data-persist>Vastzetten</button></div>'}
+        </div>
+        ${standalone ? '' : `<div class="info-block"><strong>Op je beginscherm zetten</strong>
+            <b>iPad:</b> tik in Safari op het deel-icoon (vierkantje met pijl) en kies <em>Zet op beginscherm</em>.<br>
+            <b>Android:</b> tik in Chrome op ⋮ en kies <em>App installeren</em> of <em>Toevoegen aan startscherm</em>.
+            ${installPrompt ? '<div style="margin-top:10px"><button class="btn primary" data-install>Nu installeren</button></div>' : ''}</div>`}
+        <div class="info-block"><strong>Kleuren van de boekenkast</strong>
+            <div class="tabs" data-apptheme style="margin-top:6px">
+                <button data-v="auto">Automatisch</button><button data-v="light">Licht</button><button data-v="dark">Donker</button></div></div>
+        <div class="info-block"><strong>Ondersteunde formaten</strong>${SUPPORTED_LIST}.
+            Boeken met DRM (kopieerbeveiliging) uit winkels zoals Kobo of Amazon kan geen andere app openen.</div>
+        <div class="actions"><button class="btn primary" data-ok>Sluiten</button></div>`)
+    d.querySelector('[data-ok]').onclick = () => closeDialog()
+    d.querySelector('[data-persist]')?.addEventListener('click', async () => {
+        const ok = await S.requestPersist()
+        toast(ok ? 'Opslag is vastgezet' : 'De tablet staat het nu niet toe. Zet de app eerst op je beginscherm.', { error: !ok, ms: 4500 })
+        if (ok) closeDialog()
+    })
+    d.querySelector('[data-install]')?.addEventListener('click', async () => {
+        installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; closeDialog()
+    })
+    const tabs = d.querySelector('[data-apptheme]')
+    const mark = () => tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.v === settings.appTheme))
+    mark()
+    tabs.onclick = e => {
+        const v = e.target.closest('button')?.dataset.v
+        if (!v) return
+        settings.appTheme = v; saveSettings(); applyAppTheme(); mark()
+    }
+}
+
+// ================= lezer =================
+const THEMES = {
+    dag: { bg: '#ffffff', fg: '#1d1d1f', link: '#2a62c9' },
+    papier: { bg: '#efece4', fg: '#26241f', link: '#8a4a1f' },
+    sepia: { bg: '#f4e8cf', fg: '#4a3624', link: '#8a4a1f' },
+    nacht: { bg: '#11141c', fg: '#cfcac0', link: '#8fb4ff' },
+}
+const FONTS = {
+    original: null,
+    serif: "Georgia, 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Noto Serif', serif",
+    literata: "'Literata', Georgia, serif",
+    sans: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
+    atkinson: "'Atkinson Hyperlegible', Verdana, sans-serif",
+}
+const FONT_IMPORT = {
+    literata: "@import url('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,700;1,7..72,400&display=swap');",
+    atkinson: "@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap');",
+}
+const HL = { yellow: '#ffd54a', green: '#7fd98a', blue: '#6cb8ff', pink: '#ff8fbf' }
+
+let R = null // het geopende boek
+
+function readerCSS() {
+    const t = THEMES[settings.theme] ?? THEMES.papier
+    const f = FONTS[settings.font]
+    const forceColors = settings.theme !== 'dag'
+    return `${FONT_IMPORT[settings.font] ?? ''}
+    @namespace epub "http://www.idpf.org/2007/ops";
+    html { color-scheme: ${settings.theme === 'nacht' ? 'dark' : 'light'}; font-size: ${settings.fontSize}% !important; }
+    html, body { background: ${t.bg} !important; color: ${t.fg} !important; }
+    ${forceColors ? `body *:not(img):not(svg):not(svg *):not(video):not(mark) { color: inherit !important; background-color: transparent !important; }` : ''}
+    ${f ? `body, body p, body div, body span, body li, body blockquote, body td, body th, body dd, body dt,
+        body h1, body h2, body h3, body h4, body h5, body h6, body a, body em, body strong, body i, body b, body cite, body small {
+        font-family: ${f} !important; }` : ''}
+    p, li, blockquote, dd {
+        line-height: ${settings.lineHeight} !important;
+        text-align: ${settings.justify ? 'justify' : 'start'};
+        -webkit-hyphens: ${settings.justify ? 'auto' : 'manual'}; hyphens: ${settings.justify ? 'auto' : 'manual'};
+        widows: 2; orphans: 2;
+    }
+    [align="left"] { text-align: left; } [align="right"] { text-align: right; } [align="center"] { text-align: center; }
+    a:link, a:visited { color: ${t.link} !important; }
+    img, svg, video { max-width: 100%; }
+    pre { white-space: pre-wrap !important; }
+    aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[epub|type~="note"] { display: none; }
+    ::selection { background: rgba(242, 154, 82, .4); }`
+}
+
+function applyReaderTheme() {
+    const reader = $('#reader')
+    reader.dataset.theme = settings.theme
+    $('#light-warmth').style.opacity = (settings.warmth / 100) * 0.32
+    $('#light-dim').style.opacity = settings.dim / 100
+    const view = R?.view
+    if (view) {
+        const night = settings.theme === 'nacht'
+        view.style.setProperty('--overlayer-highlight-opacity', night ? '.35' : '.4')
+        view.style.setProperty('--overlayer-highlight-blend-mode', night ? 'normal' : 'multiply')
+        $('#viewer').classList.toggle('invert', !!R.fixed && night && R.meta.format === 'PDF')
+    }
+    updateThemeColor()
+}
+
+function applyReaderSettings() {
+    applyReaderTheme()
+    if (!R?.view?.renderer) return
+    const r = R.view.renderer
+    if (R.fixed) {
+        r.setAttribute('zoom', 'fit-page')
+    } else {
+        r.setAttribute('flow', settings.flow)
+        r.setAttribute('gap', `${3 + settings.margin * 1.25}%`)
+        r.setAttribute('margin', '20px')
+        r.setAttribute('max-inline-size', '780px')
+        r.setAttribute('max-column-count', settings.columns === '1' ? '1' : '2')
+        r.setStyles?.(readerCSS())
+    }
+}
+
+async function openReader(id) {
+    const meta = await S.getBook(id)
+    if (!meta) return
+    if (R) await closeReader(true)
+    closePanels(); setBars(false); hideSelPop()
+    $('#r-title').textContent = meta.title
+    $('#r-author').textContent = meta.author
+    $('#q-title').textContent = meta.title
+    $('#q-left').textContent = ''
+    $('#q-right').textContent = ''
+    $('#viewer').replaceChildren()
+    showScreen('reader')
+    applyReaderTheme()
+    if (history.state?.reader !== id) history.pushState({ reader: id }, '')
+
+    let book
+    try {
+        const file = await S.loadFile(meta)
+        book = await openBookFile(file)
+    } catch (e) {
+        console.error(e)
+        toast(e instanceof FriendlyError ? e.message : 'Dit boek kon niet worden geopend.', { error: true, ms: 5000 })
+        return leaveReader()
+    }
+
+    const view = document.createElement('foliate-view')
+    $('#viewer').append(view)
+    R = { meta, view, book, notes: await S.getNotes(id), fixed: false, loc: null, sel: null, annotationAt: 0, swipeAt: 0 }
+
+    view.addEventListener('relocate', onRelocate)
+    view.addEventListener('load', onDocLoad)
+    view.addEventListener('create-overlay', onCreateOverlay)
+    view.addEventListener('draw-annotation', onDrawAnnotation)
+    view.addEventListener('show-annotation', onShowAnnotation)
+    view.addEventListener('click', e => handleTap(e.clientX))
+    addSwipe(view)
+
+    try {
+        await view.open(book)
+    } catch (e) {
+        console.error(e)
+        toast('Dit boek kon niet worden weergegeven.', { error: true })
+        return leaveReader()
+    }
+    if (R?.view !== view) return
+    R.fixed = !!view.isFixedLayout
+    applyReaderSettings()
+    buildTOC()
+    renderNoteLists()
+
+    try {
+        if (meta.location) await view.init({ lastLocation: meta.location })
+        else await view.init({})
+        if (meta.location && !R.loc && meta.progress) await view.goToFraction(meta.progress)
+    } catch (e) {
+        console.warn('Herstellen van de leesplek mislukt', e)
+        try { await view.goToFraction(meta.progress || 0) } catch { await view.next() }
+    }
+    S.updateBook(id, { lastRead: Date.now() })
+}
+
+const saveProgress = debounce(() => {
+    if (!R?.loc) return
+    const { meta, loc } = R
+    const changes = { location: loc.cfi, progress: loc.fraction ?? 0, lastRead: Date.now(), chapter: loc.tocItem?.label ?? '' }
+    if ((loc.fraction ?? 0) >= 0.995) changes.finished = true
+    Object.assign(meta, changes)
+    S.updateBook(meta.id, changes)
+}, 600)
+
+async function closeReader(silent = false) {
+    if (R) {
+        const { view, book, meta, loc } = R
+        if (loc) {
+            const changes = { location: loc.cfi, progress: loc.fraction ?? 0, lastRead: Date.now(), chapter: loc.tocItem?.label ?? '' }
+            if ((loc.fraction ?? 0) >= 0.995) changes.finished = true
+            await S.updateBook(meta.id, changes)
+        }
+        R = null
+        try { view.close?.() } catch {}
+        try { book.destroy?.() } catch {}
+        view.remove()
+    }
+    closePanels(); hideSelPop(); setBars(false)
+    if (!silent) {
+        showScreen('library')
+        refreshLibrary()
+    }
+}
+
+window.addEventListener('popstate', () => {
+    if ($('#dialog').classList.contains('show')) closeDialog(false)
+    if ($('#reader').classList.contains('active') && !history.state?.reader) closeReader()
+})
+function leaveReader() {
+    if (history.state?.reader) history.back() // popstate sluit de lezer
+    else closeReader()
+}
+$('#r-back').onclick = leaveReader
+
+function onRelocate(e) {
+    if (!R) return
+    const d = e.detail
+    R.loc = d
+    const f = d.fraction ?? 0
+    $('#r-slider').value = f
+    $('#r-percent').textContent = pct(f)
+    const chapter = d.tocItem?.label?.trim() ?? ''
+    $('#r-chapter').textContent = chapter
+    let right
+    if (R.fixed) {
+        const total = R.book.sections.length
+        const page = (d.section?.current ?? 0) + 1
+        right = `Pagina ${page} van ${total}`
+        $('#r-time').textContent = right
+    } else {
+        const mins = Math.round(d.time?.section ?? 0)
+        const minsTotal = Math.round(d.time?.total ?? 0)
+        $('#r-time').textContent = minsTotal ? `Nog ${fmtMinutes(minsTotal)} in boek` : ''
+        right = mins > 0 ? `${pct(f)} · nog ${fmtMinutes(mins)} in hoofdstuk` : pct(f)
+    }
+    $('#q-left').textContent = chapter
+    $('#q-right').textContent = right
+    updateBookmarkButton()
+    markCurrentTOC()
+    saveProgress()
+}
+const fmtMinutes = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} u ${m % 60} min`
+
+$('#r-slider').addEventListener('change', e => R?.view.goToFraction(parseFloat(e.target.value)))
+$('#r-slider').addEventListener('input', e => { $('#r-percent').textContent = pct(parseFloat(e.target.value)) })
+$('#r-prev').onclick = () => R?.view.goLeft()
+$('#r-next').onclick = () => R?.view.goRight()
+
+// ---------- tikken en vegen ----------
+function setBars(show) {
+    $('#reader').classList.toggle('bars', show)
+    if (!show) hideSelPop()
+}
+const barsVisible = () => $('#reader').classList.contains('bars')
+
+function handleTap(x) {
+    if (!R) return
+    if (panelOpen()) return closePanels()
+    if (!$('#sel-pop').hidden) return hideSelPop()
+    if (barsVisible()) return setBars(false)
+    const w = innerWidth
+    if (x < w * 0.28) R.view.goLeft()
+    else if (x > w * 0.72) R.view.goRight()
+    else setBars(true)
+}
+
+function frameToScreen(doc, x, y) {
+    const frame = doc.defaultView?.frameElement
+    if (!frame) return { x, y }
+    const r = frame.getBoundingClientRect()
+    const sx = frame.offsetWidth ? r.width / frame.offsetWidth : 1
+    const sy = frame.offsetHeight ? r.height / frame.offsetHeight : 1
+    return { x: r.left + x * sx, y: r.top + y * sy }
+}
+
+function addSwipe(target, doc = null) {
+    let start = null
+    target.addEventListener('touchstart', e => {
+        const t = e.changedTouches[0]
+        start = e.touches.length === 1 ? { x: t.screenX, y: t.screenY, time: Date.now() } : null
+    }, { passive: true })
+    target.addEventListener('touchend', e => {
+        if (!start || !R?.fixed) return
+        const t = e.changedTouches[0]
+        const dx = t.screenX - start.x, dy = t.screenY - start.y
+        const dt = Date.now() - start.time
+        start = null
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) {
+            const sel = doc?.getSelection?.()
+            if (sel && !sel.isCollapsed) return
+            R.swipeAt = Date.now()
+            if (dx < 0) R.view.goRight(); else R.view.goLeft()
+        }
+    }, { passive: true })
+}
+
+function onDocLoad(e) {
+    const { doc, index } = e.detail
+    doc.addEventListener('keydown', onKey)
+    addSwipe(doc, doc)
+    doc.addEventListener('click', ev => {
+        setTimeout(() => {
+            if (!R || ev.defaultPrevented) return
+            if (Date.now() - R.annotationAt < 500 || Date.now() - R.swipeAt < 500) return
+            const sel = doc.getSelection()
+            if (sel && !sel.isCollapsed && sel.toString().trim()) return
+            if (ev.target.closest?.('a[href]')) return
+            handleTap(frameToScreen(doc, ev.clientX, ev.clientY).x)
+        }, 0)
+    })
+    doc.addEventListener('selectionchange', debounce(() => showSelPop(doc, index), 300))
+}
+
+function onKey(e) {
+    if (!R || !$('#reader').classList.contains('active')) return
+    if (e.target?.closest?.('input, textarea, select')) return
+    const k = e.key
+    if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); R.view.goLeft() }
+    else if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') { e.preventDefault(); R.view.goRight() }
+    else if (k === 'Escape') { if (panelOpen()) closePanels(); else if (barsVisible()) setBars(false) }
+}
+document.addEventListener('keydown', onKey)
+
+// ---------- selecteren en markeren ----------
+function showSelPop(doc, index) {
+    if (!R) return
+    const sel = doc.getSelection()
+    const text = sel?.toString().trim()
+    if (!sel || sel.isCollapsed || !text || !sel.rangeCount) {
+        if (R.sel?.doc === doc) hideSelPop()
+        return
+    }
+    const range = sel.getRangeAt(0)
+    const rects = [...range.getClientRects()].filter(r => r.width > 0)
+    const first = rects[0] ?? range.getBoundingClientRect()
+    const last = rects[rects.length - 1] ?? first
+    const top = frameToScreen(doc, first.left, first.top)
+    const bottom = frameToScreen(doc, last.left, last.bottom)
+    R.sel = { doc, index, range: range.cloneRange(), text }
+    const pop = $('#sel-pop')
+    pop.hidden = false
+    const w = pop.offsetWidth, h = pop.offsetHeight
+    let x = Math.min(Math.max(8, top.x - w / 2 + 40), innerWidth - w - 8)
+    let y = top.y - h - 14
+    if (y < 60) y = bottom.y + 14
+    if (y + h > innerHeight - 10) y = innerHeight / 2 - h / 2
+    pop.style.left = `${x}px`
+    pop.style.top = `${y}px`
+}
+function hideSelPop() {
+    $('#sel-pop').hidden = true
+    if (R) R.sel = null
+}
+
+$('#sel-pop').addEventListener('click', async e => {
+    const btn = e.target.closest('button')
+    if (!btn || !R?.sel) return
+    const { doc, text } = R.sel
+    if (btn.dataset.color) return addHighlight(btn.dataset.color)
+    const act = btn.dataset.act
+    if (act === 'note') return addHighlight('yellow', true)
+    if (act === 'copy') {
+        try { await navigator.clipboard.writeText(text) }
+        catch { try { doc.execCommand('copy') } catch {} }
+        doc.getSelection().removeAllRanges(); hideSelPop()
+        toast('Gekopieerd')
+    }
+    if (act === 'search') {
+        doc.getSelection().removeAllRanges(); hideSelPop()
+        openDrawer('drawer-search')
+        $('#book-search').value = text.slice(0, 100)
+        runSearch(text.slice(0, 100))
+    }
+})
+
+async function addHighlight(color, withNote = false) {
+    if (!R?.sel) return
+    const { doc, index, range, text } = R.sel
+    let cfi
+    try { cfi = R.view.getCFI(index, range) } catch (e) { console.error(e) }
+    doc.getSelection().removeAllRanges()
+    hideSelPop()
+    if (!cfi) return toast('Markeren lukt hier niet.', { error: true })
+    const note = {
+        id: S.makeId(), bookId: R.meta.id, type: 'highlight', cfi, index, color,
+        text: text.slice(0, 3000), note: '', created: Date.now(),
+        label: R.loc?.tocItem?.label ?? '', fraction: R.loc?.fraction ?? 0,
+    }
+    await S.putNote(note)
+    R.notes.push(note)
+    try { await R.view.addAnnotation({ value: cfi, color }) } catch (e) { console.warn(e) }
+    renderNoteLists()
+    if (withNote) editNote(note)
+}
+
+function onCreateOverlay(e) {
+    if (!R) return
+    const { index } = e.detail
+    for (const n of R.notes) if (n.type === 'highlight' && n.index === index)
+        R.view.addAnnotation({ value: n.cfi, color: n.color }).catch?.(() => {})
+}
+function onDrawAnnotation(e) {
+    const { draw, annotation } = e.detail
+    draw(Overlayer.highlight, { color: HL[annotation.color] ?? annotation.color ?? HL.yellow })
+}
+function onShowAnnotation(e) {
+    if (!R) return
+    R.annotationAt = Date.now()
+    const note = R.notes.find(n => n.cfi === e.detail.value)
+    if (note) editNote(note)
+}
+
+function editNote(note) {
+    const d = openDialog(`<h3>Markering</h3>
+        <div class="quote" style="--hl:${HL[note.color]}">${esc(note.text)}</div>
+        <div class="chips" data-colors style="margin:10px 0 14px">
+            ${Object.entries(HL).map(([k, v]) => `<button class="chip" data-c="${k}" style="background:${v};color:#222;${k === note.color ? 'box-shadow:inset 0 0 0 3px #222' : ''}">${{ yellow: 'Geel', green: 'Groen', blue: 'Blauw', pink: 'Roze' }[k]}</button>`).join('')}
+        </div>
+        <textarea placeholder="Schrijf hier je notitie…">${esc(note.note)}</textarea>
+        <div class="actions">
+            <button class="btn ghost" data-del style="margin-right:auto;color:#c0392b">Verwijderen</button>
+            <button class="btn ghost" data-cancel>Annuleren</button>
+            <button class="btn primary" data-save>Opslaan</button>
+        </div>`)
+    let color = note.color
+    d.querySelector('[data-colors]').onclick = e => {
+        const c = e.target.closest('button')?.dataset.c
+        if (!c) return
+        color = c
+        d.querySelectorAll('[data-colors] button').forEach(b => b.style.boxShadow = b.dataset.c === c ? 'inset 0 0 0 3px #222' : '')
+        d.querySelector('.quote').style.setProperty('--hl', HL[c])
+    }
+    d.querySelector('[data-cancel]').onclick = () => closeDialog()
+    d.querySelector('[data-save]').onclick = async () => {
+        const changedColor = color !== note.color
+        note.note = d.querySelector('textarea').value.trim()
+        note.color = color
+        await S.putNote(note)
+        if (changedColor && R) {
+            try { await R.view.deleteAnnotation({ value: note.cfi }); await R.view.addAnnotation({ value: note.cfi, color }) } catch {}
+        }
+        closeDialog(); renderNoteLists()
+    }
+    d.querySelector('[data-del]').onclick = async () => {
+        await S.deleteNote(note.id)
+        if (R) {
+            R.notes = R.notes.filter(n => n.id !== note.id)
+            try { await R.view.deleteAnnotation({ value: note.cfi }) } catch {}
+        }
+        closeDialog(); renderNoteLists(); toast('Markering verwijderd')
+    }
+}
+
+// ---------- bladwijzers ----------
+function currentBookmark() {
+    if (!R?.loc) return null
+    const { cfi, fraction } = R.loc
+    return R.notes.find(n => n.type === 'bookmark' && (n.cfi === cfi || Math.abs((n.fraction ?? -1) - fraction) < 0.0006))
+}
+function updateBookmarkButton() {
+    const on = !!currentBookmark()
+    $('#r-btn-bookmark').classList.toggle('on', on)
+    $('#r-btn-bookmark').setAttribute('aria-label', on ? 'Bladwijzer weghalen' : 'Bladwijzer toevoegen')
+}
+$('#r-btn-bookmark').onclick = async () => {
+    if (!R?.loc) return
+    const existing = currentBookmark()
+    if (existing) {
+        await S.deleteNote(existing.id)
+        R.notes = R.notes.filter(n => n.id !== existing.id)
+        toast('Bladwijzer weggehaald')
+    } else {
+        const excerpt = (R.loc.range?.toString?.() ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+        const note = {
+            id: S.makeId(), bookId: R.meta.id, type: 'bookmark', cfi: R.loc.cfi, fraction: R.loc.fraction ?? 0,
+            label: R.loc.tocItem?.label ?? '', text: excerpt, created: Date.now(),
+        }
+        await S.putNote(note)
+        R.notes.push(note)
+        toast('Bladwijzer toegevoegd')
+    }
+    updateBookmarkButton()
+    renderNoteLists()
+}
+
+const byPosition = (a, b) => {
+    try { return CFI.compare(a.cfi, b.cfi) } catch { return (a.fraction ?? 0) - (b.fraction ?? 0) }
+}
+
+function renderNoteLists() {
+    if (!R) return
+    const bms = R.notes.filter(n => n.type === 'bookmark').sort(byPosition)
+    const hls = R.notes.filter(n => n.type === 'highlight').sort(byPosition)
+    $('#bookmark-list').innerHTML = bms.length ? bms.map(n => `
+        <div class="item" data-cfi="${esc(n.cfi)}" data-id="${n.id}">
+            <div>${esc(n.text || n.label || 'Bladwijzer')}</div>
+            <div class="meta"><span>${esc(n.label)}</span><span>${pct(n.fraction)}</span></div>
+        </div>`).join('')
+        : '<div class="empty-msg">Nog geen bladwijzers. Tik bovenin op het bladwijzer-icoon om de huidige pagina te bewaren.</div>'
+    $('#note-list').innerHTML = hls.length ? hls.map(n => `
+        <div class="item" data-cfi="${esc(n.cfi)}" data-id="${n.id}">
+            <div class="quote" style="--hl:${HL[n.color]}">${esc(n.text)}</div>
+            ${n.note ? `<div class="note-text">${esc(n.note)}</div>` : ''}
+            <div class="meta"><span>${esc(n.label)}</span><span>${new Date(n.created).toLocaleDateString('nl-NL')}</span></div>
+        </div>`).join('')
+        : '<div class="empty-msg">Nog geen markeringen. Houd een woord ingedrukt, sleep over de tekst en kies een kleur.</div>'
+}
+for (const id of ['#bookmark-list', '#note-list']) {
+    $(id).addEventListener('click', e => {
+        const item = e.target.closest('.item')
+        if (!item || !R) return
+        R.view.goTo(item.dataset.cfi)
+        closePanels(); setBars(false)
+    })
+}
+
+// ---------- inhoudsopgave ----------
+function buildTOC() {
+    const toc = R?.book.toc ?? []
+    const build = items => `<ol>${items.map(it => `<li><a href="#" data-href="${esc(it.href ?? '')}">${esc((it.label ?? '').trim() || '…')}</a>${it.subitems?.length ? build(it.subitems) : ''}</li>`).join('')}</ol>`
+    $('#toc-list').innerHTML = toc.length ? build(toc) : '<div class="empty-msg">Dit boek heeft geen inhoudsopgave.</div>'
+}
+$('#toc-list').addEventListener('click', e => {
+    const a = e.target.closest('a[data-href]')
+    if (!a) return
+    e.preventDefault()
+    if (!R || !a.dataset.href) return
+    R.view.goTo(a.dataset.href)
+    closePanels(); setBars(false)
+})
+function markCurrentTOC() {
+    const href = R?.loc?.tocItem?.href
+    for (const a of $$('#toc-list a')) a.classList.toggle('current', !!href && a.dataset.href === href)
+}
+
+// ---------- zoeken ----------
+let searchToken = 0
+async function runSearch(q) {
+    if (!R) return
+    const token = ++searchToken
+    try { R.view.clearSearch() } catch {}
+    const results = $('#search-results'), status = $('#search-status')
+    results.innerHTML = ''
+    if (!q.trim()) { status.textContent = ''; return }
+    status.textContent = 'Zoeken…'
+    let count = 0
+    try {
+        for await (const r of R.view.search({ query: q })) {
+            if (token !== searchToken || !R) return
+            if (r === 'done') break
+            if (r.progress != null) { status.textContent = `Zoeken… ${pct(r.progress)}`; continue }
+            if (r.subitems?.length) {
+                const html = (r.label ? `<div class="group">${esc(r.label)}</div>` : '') + r.subitems.map(it => {
+                    const ex = it.excerpt ?? {}
+                    return `<div class="item" data-cfi="${esc(it.cfi)}"><div class="excerpt">${esc(ex.pre)}<mark>${esc(ex.match)}</mark>${esc(ex.post)}</div></div>`
+                }).join('')
+                results.insertAdjacentHTML('beforeend', html)
+                count += r.subitems.length
+                if (count >= 500) break
+            }
+        }
+    } catch (e) { console.error(e) }
+    if (token === searchToken) status.textContent = count ? `${count}${count >= 500 ? '+' : ''} keer gevonden` : 'Niets gevonden.'
+}
+$('#book-search').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runSearch(e.target.value); e.target.blur() } })
+$('#book-search').addEventListener('input', debounce(e => { if (e.target.value.trim().length >= 3) runSearch(e.target.value) }, 600))
+$('#search-results').addEventListener('click', e => {
+    const item = e.target.closest('.item')
+    if (!item || !R) return
+    R.view.goTo(item.dataset.cfi)
+    closePanels({ keepSearch: true }); setBars(false)
+})
+
+// ---------- panelen ----------
+const rScrim = Object.assign(document.createElement('div'), { className: 'r-scrim' })
+$('#reader').append(rScrim)
+rScrim.addEventListener('click', () => closePanels())
+
+const panelOpen = () => !!document.querySelector('#reader .drawer.open, #reader .sheet.open')
+function openDrawer(id) {
+    closePanels({ keepSearch: id === 'drawer-search' })
+    hideSelPop()
+    $(`#${id}`).classList.add('open')
+    rScrim.classList.add('show')
+    if (id === 'drawer-toc') {
+        const cur = $('#toc-list a.current')
+        cur?.scrollIntoView({ block: 'center' })
+    }
+    if (id === 'drawer-search') setTimeout(() => $('#book-search').focus(), 250)
+}
+function openSheet() {
+    closePanels()
+    hideSelPop()
+    syncStyleControls()
+    $('#sheet-style').classList.add('open')
+    rScrim.classList.add('show')
+}
+function closePanels({ keepSearch = false } = {}) {
+    for (const p of $$('#reader .drawer, #reader .sheet')) p.classList.remove('open')
+    rScrim.classList.remove('show')
+    if (!keepSearch && R) {
+        searchToken++
+        try { R.view.clearSearch() } catch {}
+    }
+}
+for (const btn of $$('#reader [data-close]')) btn.onclick = () => closePanels()
+$('#r-btn-toc').onclick = () => openDrawer('drawer-toc')
+$('#r-btn-search').onclick = () => openDrawer('drawer-search')
+$('#r-btn-style').onclick = () => openSheet()
+$('#toc-tabs').addEventListener('click', e => {
+    const tab = e.target.closest('button')?.dataset.tab
+    if (!tab) return
+    for (const b of $$('#toc-tabs button')) b.classList.toggle('active', b.dataset.tab === tab)
+    for (const p of $$('#drawer-toc [data-pane]')) p.hidden = p.dataset.pane !== tab
+})
+
+// ---------- weergave-instellingen ----------
+const applyStyleDebounced = debounce(applyReaderSettings, 120)
+function syncStyleControls() {
+    for (const group of ['theme', 'font', 'flow', 'columns'])
+        for (const b of $$(`#set-${group} button`)) b.classList.toggle('active', b.dataset.v === String(settings[group]))
+    for (const k of ['fontSize', 'lineHeight', 'margin', 'warmth', 'dim']) $(`#set-${k}`).value = settings[k]
+    $('#set-justify').checked = settings.justify
+    const disabled = !!R?.fixed
+    for (const el of $$('#set-font button, #set-fontSize, #set-lineHeight, #set-margin, #set-justify, #set-flow button, #set-columns button, [data-step]'))
+        el.disabled = disabled
+}
+for (const group of ['theme', 'font', 'flow', 'columns']) {
+    $(`#set-${group}`).addEventListener('click', e => {
+        const v = e.target.closest('button')?.dataset.v
+        if (!v) return
+        settings[group] = v; saveSettings(); syncStyleControls(); applyReaderSettings()
+    })
+}
+for (const k of ['fontSize', 'lineHeight', 'margin']) {
+    $(`#set-${k}`).addEventListener('input', e => {
+        settings[k] = parseFloat(e.target.value); saveSettings(); applyStyleDebounced()
+    })
+}
+for (const k of ['warmth', 'dim']) {
+    $(`#set-${k}`).addEventListener('input', e => { settings[k] = parseFloat(e.target.value); saveSettings(); applyReaderTheme() })
+}
+$('#set-justify').addEventListener('change', e => { settings.justify = e.target.checked; saveSettings(); applyReaderSettings() })
+for (const b of $$('[data-step]')) {
+    b.addEventListener('click', () => {
+        const k = b.dataset.step
+        const el = $(`#set-${k}`)
+        settings[k] = Math.min(+el.max, Math.max(+el.min, settings[k] + parseFloat(b.dataset.d)))
+        el.value = settings[k]; saveSettings(); applyReaderSettings()
+    })
+}
+
+// bewaren als de app naar de achtergrond gaat
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && R?.loc) {
+        const { meta, loc } = R
+        S.updateBook(meta.id, { location: loc.cfi, progress: loc.fraction ?? 0, lastRead: Date.now(), chapter: loc.tocItem?.label ?? '' })
+    }
+})
+
+// ================= start =================
+async function start() {
+    applyAppTheme()
+    $('#formats-empty').textContent = `Ondersteund: ${SUPPORTED_LIST}.`
+    await refreshLibrary()
+    if (history.state?.reader) history.replaceState(null, '')
+    checkInbox()
+    const devHost = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw=1')
+    if ('serviceWorker' in navigator && window.isSecureContext && !devHost) {
+        navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker', e))
+    }
+    setInterval(() => { if ($('#library').classList.contains('active')) $('#greeting').textContent = greeting() }, 60000)
+}
+start().catch(e => {
+    console.error(e)
+    toast('De app kon niet starten: ' + e.message, { error: true, ms: 8000 })
+})
