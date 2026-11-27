@@ -431,11 +431,13 @@ function readerCSS() {
     const t = THEMES[settings.theme] ?? THEMES.papier
     const f = FONTS[settings.font]
     const forceColors = settings.theme !== 'dag'
+    // e-ink houdt de kleuren die het boek zelf gebruikt (plaatjes, gekleurde tekst)
+    const keepColors = settings.theme === 'eink'
     return `${FONT_IMPORT[settings.font] ?? ''}
     @namespace epub "http://www.idpf.org/2007/ops";
     html { color-scheme: ${settings.theme === 'nacht' ? 'dark' : 'light'}; font-size: ${settings.fontSize}% !important; }
     html, body { background: ${t.bg} !important; color: ${t.fg} !important; }
-    ${forceColors ? `body *:not(img):not(svg):not(svg *):not(video):not(mark) { color: inherit !important; background-color: transparent !important; }` : ''}
+    ${forceColors ? `body *:not(img):not(svg):not(svg *):not(video):not(mark) { ${keepColors ? '' : 'color: inherit !important; '}background-color: transparent !important; }` : ''}
     ${f ? `body, body p, body div, body span, body li, body blockquote, body td, body th, body dd, body dt,
         body h1, body h2, body h3, body h4, body h5, body h6, body a, body em, body strong, body i, body b, body cite, body small {
         font-family: ${f} !important; }` : ''}
@@ -446,13 +448,12 @@ function readerCSS() {
         widows: 2; orphans: 2;
     }
     [align="left"] { text-align: left; } [align="right"] { text-align: right; } [align="center"] { text-align: center; }
-    a:link, a:visited { color: ${t.link} !important; }
+    a:link, a:visited { color: ${t.link}${keepColors ? '' : ' !important'}; }
     img, svg, video { max-width: 100%; }
     pre { white-space: pre-wrap !important; }
     aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[epub|type~="note"] { display: none; }
     ::selection { background: rgba(242, 154, 82, .4); }
     ${settings.theme === 'eink' ? `
-    img, svg, video { filter: grayscale(1) contrast(1.08); }
     a:link, a:visited { text-decoration: underline !important; }
     ::selection { background: rgba(0, 0, 0, .18); }` : ''}`
 }
