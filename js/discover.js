@@ -46,6 +46,7 @@ const SE_TAGS = [
 const SOURCE_TABS = [
     { key: '', label: 'Alle bronnen' }, { key: 'gutenberg', label: 'Gutenberg' },
     { key: 'archive', label: 'Internet Archive' }, { key: 'standard', label: 'Standard Ebooks' },
+    { key: 'wikisource', label: 'Wikisource' },
 ]
 
 const LANGS = [
@@ -60,6 +61,7 @@ const SOURCES = {
     gutenberg: { label: 'Project Gutenberg', note: 'Klassiekers als e-book, met plaatjes waar het boek ze heeft' },
     archive: { label: 'Internet Archive', note: 'Ingescande oude boeken: vaak veel afbeeldingen, meestal als PDF' },
     standard: { label: 'Standard Ebooks', note: 'Prachtig verzorgde klassiekers (Engels)' },
+    wikisource: { label: 'Wikisource', note: 'Vrije bibliotheek met veel Nederlandstalige klassiekers, gedichten en historische teksten. Downloaden gaat via je browser.' },
 }
 
 // ---------- ophalen ----------
@@ -88,8 +90,11 @@ async function getText(url, { viaProxy = false, timeout = 20000 } = {}) {
 export class NeedsBrowserDownload extends Error {}
 export async function downloadBookFile(url, fileName, onProgress) {
     // Sites die direct ophalen blokkeren eerst via het doorgeefluik proberen.
-    const blocked = /(^|\.)(archive\.org|gutenberg\.org)$/.test(new URL(url).hostname)
-    const attempts = PROXY_URL ? (blocked ? [proxied(url), url] : [url, proxied(url)]) : [url]
+    const host = new URL(url).hostname
+    const blocked = /(^|\.)(archive\.org|gutenberg\.org)$/.test(host)
+    // ws-export (Wikisource) beschermt zich tegen servers; daar alleen via je eigen browser.
+    const noProxy = /wmcloud\.org$/.test(host)
+    const attempts = PROXY_URL && !noProxy ? (blocked ? [proxied(url), url] : [url, proxied(url)]) : [url]
     let lastErr
     for (const u of attempts) {
         try {
@@ -237,6 +242,40 @@ async function searchStandard({ query, cat, lang, page = 1 }) {
     return { items, more, total: items.length }
 }
 
+// ---------- Wikisource ----------
+async function searchWikisource({ query, cat, lang, page = 1 }) {
+    const wiki = ['nl', 'en', 'de', 'fr'].includes(lang?.key) ? lang.key : 'nl'
+    const words = query || (cat ? (wiki === 'nl' ? cat.label.split(/[ &]/)[0].toLowerCase() : cat.topic) : '')
+    const limit = 40
+    let data
+    if (words) {
+        const p = new URLSearchParams({ action: 'query', list: 'search', srsearch: words, srnamespace: '0', srlimit: String(limit),
+            sroffset: String((page - 1) * limit), format: 'json', origin: '*' })
+        data = await getJSON(`https://${wiki}.wikisource.org/w/api.php?${p}`)
+    } else {
+        // zonder zoekwoord: willekeurige greep uit de bibliotheek
+        const p = new URLSearchParams({ action: 'query', list: 'random', rnnamespace: '0', rnlimit: String(limit), format: 'json', origin: '*' })
+        data = await getJSON(`https://${wiki}.wikisource.org/w/api.php?${p}`)
+    }
+    const rows = data.query?.search ?? data.query?.random ?? []
+    const seen = new Set()
+    const items = []
+    for (const r of rows) {
+        const main = r.title.split('/')[0] // hoofdstukken horen bij één werk
+        if (seen.has(main)) continue
+        seen.add(main)
+        const slug = encodeURIComponent(main.replace(/ /g, '_'))
+        items.push({
+            source: 'wikisource', id: `wikisource:${wiki}:${main}`, title: main, author: '', year: '',
+            cover: null, subjects: [], language: { nl: 'Nederlands', en: 'Engels', de: 'Duits', fr: 'Frans' }[wiki],
+            page: `https://${wiki}.wikisource.org/wiki/${slug}`,
+            file: { url: `https://ws-export.wmcloud.org/?format=epub-3&lang=${wiki}&page=${slug}`, name: `${main.slice(0, 80)}.epub`, format: 'EPUB' },
+        })
+    }
+    const total = data.query?.searchinfo?.totalhits ?? 0
+    return { items, more: words ? page * limit < total : true, total: words ? total : 0 }
+}
+
 // ---------- Open Library (te koop) ----------
 async function searchForSale({ query, cat, lang }) {
     const q = query || cat?.topic
@@ -321,18 +360,15 @@ export function initDiscover(api) {
         for (const b of screen.querySelectorAll('[data-lang]')) b.classList.toggle('active', b.dataset.lang === state.lang.key)
     }
 
-    const SEARCHERS = { gutenberg: searchGutenberg, archive: searchArchive, standard: searchStandard }
+    const SEARCHERS = { gutenberg: searchGutenberg, archive: searchArchive, standard: searchStandard, wikisource: searchWikisource }
+    const SOURCE_KEYS = Object.keys(SEARCHERS)
 
     async function run() {
         const token = ++state.token
-        state.pages = { gutenberg: 1, archive: 1, standard: 1 }
         const active = src => !state.source || state.source === src
-        state.results = {
-            gutenberg: active('gutenberg') ? 'loading' : null,
-            archive: active('archive') ? 'loading' : null,
-            standard: active('standard') ? 'loading' : null,
-            sale: !state.source && (state.query || state.cat) ? 'loading' : null,
-        }
+        state.pages = Object.fromEntries(SOURCE_KEYS.map(k => [k, 1]))
+        state.results = Object.fromEntries(SOURCE_KEYS.map(k => [k, active(k) ? 'loading' : null]))
+        state.results.sale = !state.source && (state.query || state.cat) ? 'loading' : null
         const what = [state.query && `"${state.query}"`, state.cat?.label, state.lang.key && state.lang.label].filter(Boolean).join(' · ')
         $('#d-heading').textContent = what ? `Resultaten: ${what}` : 'Populaire gratis boeken'
         render()
@@ -391,7 +427,7 @@ export function initDiscover(api) {
 
     function render() {
         const sale = state.results.sale
-        $('#d-results').innerHTML = ['gutenberg', 'archive', 'standard'].filter(s => state.results[s] !== null).map(sectionHTML).join('') + (sale ? `
+        $('#d-results').innerHTML = SOURCE_KEYS.filter(s => state.results[s] != null).map(sectionHTML).join('') + (sale ? `
             <section class="d-section sale"><h3>Ook te koop</h3>
             <p class="d-note">Nieuwere boeken. Tik erop om ze bij een winkel te bekijken; je betaalt daar zelf.</p>
             ${sale === 'loading' ? '<div class="d-loading">Zoeken…</div>'
@@ -401,7 +437,7 @@ export function initDiscover(api) {
     }
 
     const findItem = id => {
-        for (const src of ['gutenberg', 'archive', 'standard', 'sale']) {
+        for (const src of [...SOURCE_KEYS, 'sale']) {
             const r = state.results[src]
             const it = r?.items?.find(i => i.id === id)
             if (it) return it

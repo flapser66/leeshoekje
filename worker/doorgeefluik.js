@@ -1,7 +1,7 @@
 // Doorgeefluik voor Jaspers leeshoekje (Cloudflare Worker).
 // Haalt boeken op bij een vaste lijst gratis boekensites en geeft ze door
 // aan de app. Alleen de app zelf mag hem gebruiken, en alleen voor deze sites.
-const ALLOWED_HOSTS = [/(^|\.)gutenberg\.org$/, /(^|\.)archive\.org$/, /(^|\.)standardebooks\.org$/, /(^|\.)gutendex\.com$/, /(^|\.)dbnl\.org$/, /(^|\.)openlibrary\.org$/]
+const ALLOWED_HOSTS = [/(^|\.)gutenberg\.org$/, /(^|\.)archive\.org$/, /(^|\.)standardebooks\.org$/, /(^|\.)gutendex\.com$/, /(^|\.)dbnl\.org$/, /(^|\.)openlibrary\.org$/, /^ws-export\.wmcloud\.org$/, /(^|\.)wikisource\.org$/]
 const ALLOWED_ORIGINS = ['https://flapser66.github.io', 'http://localhost:8765', 'http://127.0.0.1:8765']
 
 export default {

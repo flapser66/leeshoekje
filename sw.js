@@ -1,6 +1,6 @@
 // Service worker: zorgt dat de app ook zonder internet werkt.
 // Boeken staan hier NIET in; die staan in de opslag van de app op het apparaat.
-const VERSION = '1.1.0'
+const VERSION = '1.2.0'
 const CACHE = `jl-app-${VERSION}`
 const FONT_CACHE = 'jl-fonts'
 const INBOX = 'jl-share-inbox'
