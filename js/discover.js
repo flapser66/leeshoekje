@@ -33,6 +33,21 @@ export const CATEGORIES = [
     { key: 'koken', label: 'Koken', icon: '🍲', topic: 'cookery', ia: 'subject:(cookery OR cooking)', se: 'cooking' },
 ]
 
+// De eigen indeling van Standard Ebooks (zoals op hun site), met Nederlandse namen
+const SE_TAGS = [
+    ['fiction', 'Fictie & romans', '📚'], ['adventure', 'Avontuur', '🧭'], ['mystery', 'Mysterie & detective', '🔍'],
+    ['fantasy', 'Fantasy', '✨'], ['science-fiction', 'Sciencefiction', '🚀'], ['horror', 'Horror', '👻'],
+    ['drama', 'Drama', '🎭'], ['comedy', 'Komedie', '😄'], ['satire', 'Satire', '🃏'], ['shorts', 'Korte verhalen', '📝'],
+    ['poetry', 'Poëzie', '🪶'], ['childrens', 'Kinderboeken', '🧸'], ['nonfiction', 'Non-fictie', '🏛️'],
+    ['biography', 'Biografie', '👤'], ['autobiography', 'Autobiografie', '✍️'], ['memoir', 'Memoires', '📔'],
+    ['philosophy', 'Filosofie', '🤔'], ['spirituality', 'Spiritualiteit', '🕯️'], ['travel', 'Reizen', '🗺️'],
+].map(([key, label, icon]) => ({ key: `se-${key}`, seTag: key, label, icon }))
+
+const SOURCE_TABS = [
+    { key: '', label: 'Alle bronnen' }, { key: 'gutenberg', label: 'Gutenberg' },
+    { key: 'archive', label: 'Internet Archive' }, { key: 'standard', label: 'Standard Ebooks' },
+]
+
 const LANGS = [
     { key: '', label: 'Alle talen', g: '', ia: '' },
     { key: 'nl', label: 'Nederlands', g: 'nl', ia: 'language:(dut OR Dutch OR nl)' },
@@ -72,8 +87,9 @@ async function getText(url, { viaProxy = false, timeout = 20000 } = {}) {
 // Haalt een boekbestand op: eerst direct, anders via het doorgeefluik.
 export class NeedsBrowserDownload extends Error {}
 export async function downloadBookFile(url, fileName, onProgress) {
-    const attempts = [url]
-    if (PROXY_URL) attempts.push(proxied(url))
+    // Sites die direct ophalen blokkeren eerst via het doorgeefluik proberen.
+    const blocked = /(^|\.)(archive\.org|gutenberg\.org)$/.test(new URL(url).hostname)
+    const attempts = PROXY_URL ? (blocked ? [proxied(url), url] : [url, proxied(url)]) : [url]
     let lastErr
     for (const u of attempts) {
         try {
@@ -110,11 +126,7 @@ async function searchGutenberg({ query, cat, lang, page = 1 }) {
     p.set('page', page)
     const url = `https://gutendex.com/books/?${p}`
     let data
-    try { data = await getJSON(url, { timeout: 15000 }) }
-    catch (e) {
-        if (!PROXY_URL) throw e
-        data = await getJSON(url, { viaProxy: true, timeout: 20000 })
-    }
+    data = await getJSON(url, { viaProxy: !!PROXY_URL, timeout: 30000 })
     const items = (data.results ?? []).map(b => {
         const f = b.formats ?? {}
         const epub = f['application/epub+zip'] ?? null
@@ -188,11 +200,21 @@ async function resolveArchiveFile(item) {
 // ---------- Standard Ebooks ----------
 async function searchStandard({ query, cat, lang, page = 1 }) {
     if (lang?.key && lang.key !== 'en') return { items: [], more: false, total: 0 }
-    const q = [query, cat?.se].filter(Boolean).join(' ')
     const p = new URLSearchParams({ view: 'list', 'per-page': '24', page: String(page) })
-    if (q) p.set('query', q)
-    else p.set('sort', 'popularity')
-    const html = await getText(`https://standardebooks.org/ebooks?${p}`)
+    const base = 'https://standardebooks.org/ebooks'
+    if (cat?.seTag) {
+        // Eigen onderwerp van Standard Ebooks. Het onderwerp staat er bewust twee keer in:
+        // met één onderwerp stuurt de site door naar een pagina die de app niet mag ophalen.
+        p.append('tags[]', cat.seTag); p.append('tags[]', cat.seTag)
+        if (query) p.set('query', query)
+        else p.set('sort', 'popularity')
+    } else {
+        const q = [query, cat?.se].filter(Boolean).join(' ')
+        if (q) p.set('query', q)
+        else p.set('sort', 'popularity')
+    }
+    // Standard Ebooks weigert het doorgeefluik, dus altijd direct ophalen.
+    const html = await getText(`${base}?${p}`)
     const doc = new DOMParser().parseFromString(html, 'text/html')
     const items = []
     for (const li of doc.querySelectorAll('li[typeof="schema:Book"]')) {
@@ -241,16 +263,30 @@ const STORES = [
 // ================= scherm =================
 export function initDiscover(api) {
     const state = {
-        query: '', cat: null, lang: LANGS[0],
+        query: '', cat: null, lang: LANGS[0], source: '',
         results: { gutenberg: null, archive: null, standard: null, sale: null },
         pages: { gutenberg: 1, archive: 1, standard: 1 },
         token: 0,
     }
     const screen = $('#discover')
 
-    // categorieën en talen tekenen
-    $('#d-cats').innerHTML = CATEGORIES.map(c =>
-        `<button class="cat" data-cat="${c.key}"><span class="cat-icon">${c.icon}</span><span>${esc(c.label)}</span></button>`).join('')
+    // bronnen, categorieën en talen tekenen
+    const catList = () => state.source === 'standard' ? SE_TAGS : CATEGORIES
+    const drawCats = () => {
+        $('#d-cats').innerHTML = catList().map(c =>
+            `<button class="cat${state.cat?.key === c.key ? ' active' : ''}" data-cat="${c.key}"><span class="cat-icon">${c.icon}</span><span>${esc(c.label)}</span></button>`).join('')
+    }
+    drawCats()
+    $('#d-sources').innerHTML = SOURCE_TABS.map(s => `<button data-source="${s.key}" class="${s.key ? '' : 'active'}">${esc(s.label)}</button>`).join('')
+    $('#d-sources').addEventListener('click', e => {
+        const b = e.target.closest('[data-source]')
+        if (!b) return
+        state.source = b.dataset.source
+        for (const x of screen.querySelectorAll('[data-source]')) x.classList.toggle('active', x === b)
+        // een categorie die bij deze bron niet bestaat vervalt
+        if (state.cat && !catList().some(c => c.key === state.cat.key)) state.cat = null
+        drawCats(); run()
+    })
     $('#d-langs').innerHTML = LANGS.map(l => `<button data-lang="${l.key}" class="${l.key ? '' : 'active'}">${esc(l.label)}</button>`).join('')
 
     const open = () => {
@@ -271,7 +307,7 @@ export function initDiscover(api) {
     $('#d-cats').addEventListener('click', e => {
         const key = e.target.closest('[data-cat]')?.dataset.cat
         if (!key) return
-        state.cat = state.cat?.key === key ? null : CATEGORIES.find(c => c.key === key)
+        state.cat = state.cat?.key === key ? null : catList().find(c => c.key === key)
         markFilters(); run()
     })
     $('#d-langs').addEventListener('click', e => {
@@ -290,12 +326,19 @@ export function initDiscover(api) {
     async function run() {
         const token = ++state.token
         state.pages = { gutenberg: 1, archive: 1, standard: 1 }
-        state.results = { gutenberg: 'loading', archive: 'loading', standard: 'loading', sale: (state.query || state.cat) ? 'loading' : null }
+        const active = src => !state.source || state.source === src
+        state.results = {
+            gutenberg: active('gutenberg') ? 'loading' : null,
+            archive: active('archive') ? 'loading' : null,
+            standard: active('standard') ? 'loading' : null,
+            sale: !state.source && (state.query || state.cat) ? 'loading' : null,
+        }
         const what = [state.query && `"${state.query}"`, state.cat?.label, state.lang.key && state.lang.label].filter(Boolean).join(' · ')
         $('#d-heading').textContent = what ? `Resultaten: ${what}` : 'Populaire gratis boeken'
         render()
         const args = { query: state.query, cat: state.cat, lang: state.lang, page: 1 }
         for (const [src, fn] of Object.entries(SEARCHERS)) {
+            if (!active(src)) continue
             fn(args).then(r => { if (token === state.token) { state.results[src] = r; render() } })
                 .catch(err => { console.warn(src, err); if (token === state.token) { state.results[src] = { error: true }; render() } })
         }
@@ -335,7 +378,7 @@ export function initDiscover(api) {
         const meta = SOURCES[src]
         let body
         if (r === 'loading') body = `<div class="d-loading">Zoeken…</div>`
-        else if (!r || r.error) body = `<div class="d-empty">${esc(meta.label)} is nu niet bereikbaar. Probeer het later nog eens.</div>`
+        else if (!r || r.error) body = `<div class="d-empty">${esc(meta.label)} reageert nu niet (of te traag). Probeer het later nog eens.</div>`
         else if (!r.items.length) body = `<div class="d-empty">Niets gevonden bij ${esc(meta.label)}.</div>`
         else {
             const have = owned()
@@ -348,7 +391,7 @@ export function initDiscover(api) {
 
     function render() {
         const sale = state.results.sale
-        $('#d-results').innerHTML = ['gutenberg', 'archive', 'standard'].map(sectionHTML).join('') + (sale ? `
+        $('#d-results').innerHTML = ['gutenberg', 'archive', 'standard'].filter(s => state.results[s] !== null).map(sectionHTML).join('') + (sale ? `
             <section class="d-section sale"><h3>Ook te koop</h3>
             <p class="d-note">Nieuwere boeken. Tik erop om ze bij een winkel te bekijken; je betaalt daar zelf.</p>
             ${sale === 'loading' ? '<div class="d-loading">Zoeken…</div>'

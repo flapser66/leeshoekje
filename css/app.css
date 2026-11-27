@@ -365,6 +365,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .cat.active { background: var(--copper); color: #fff; border-color: var(--copper); }
 .cat-icon { font-size: 1.05rem; }
 .d-langs { margin-top: 2px; flex-wrap: wrap; }
+.d-sources { margin-bottom: 10px; flex-wrap: wrap; }
 .d-heading { max-width: 1200px; margin: 18px auto 4px; font-family: var(--serif-ui); font-weight: 600; font-size: 1.25rem; }
 #d-results { max-width: 1200px; margin: 0 auto; }
 .d-section { margin: 18px 0 26px; }
