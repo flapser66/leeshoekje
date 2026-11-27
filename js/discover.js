@@ -46,7 +46,7 @@ const SE_TAGS = [
 const SOURCE_TABS = [
     { key: '', label: 'Alle bronnen' }, { key: 'gutenberg', label: 'Gutenberg' },
     { key: 'archive', label: 'Internet Archive' }, { key: 'standard', label: 'Standard Ebooks' },
-    { key: 'wikisource', label: 'Wikisource' },
+    { key: 'wikisource', label: 'Wikisource' }, { key: 'storyweaver', label: 'Prentenboeken' },
 ]
 
 const LANGS = [
@@ -61,6 +61,7 @@ const SOURCES = {
     gutenberg: { label: 'Project Gutenberg', note: 'Klassiekers als e-book, met plaatjes waar het boek ze heeft' },
     archive: { label: 'Internet Archive', note: 'Ingescande oude boeken: vaak veel afbeeldingen, meestal als PDF' },
     standard: { label: 'Standard Ebooks', note: 'Prachtig verzorgde klassiekers (Engels)' },
+    storyweaver: { label: 'StoryWeaver (prentenboeken)', note: 'Moderne, gratis prentenboeken voor kinderen. Downloaden doe je op hun site, met een gratis account.' },
     wikisource: { label: 'Wikisource', note: 'Vrije bibliotheek met veel Nederlandstalige klassiekers, gedichten en historische teksten. Downloaden gaat via je browser.' },
 }
 
@@ -123,8 +124,9 @@ export async function downloadBookFile(url, fileName, onProgress) {
 }
 
 // ---------- Project Gutenberg (via Gutendex) ----------
-async function searchGutenberg({ query, cat, lang, page = 1 }) {
+async function searchGutenberg({ query, cat, lang, page = 1, sort }) {
     const p = new URLSearchParams()
+    if (sort === 'new') p.set('sort', 'descending') // hoogste nummer = laatst toegevoegd
     if (query) p.set('search', query)
     if (cat) p.set('topic', cat.topic)
     if (lang?.g) p.set('languages', lang.g)
@@ -154,7 +156,7 @@ async function searchGutenberg({ query, cat, lang, page = 1 }) {
 const IA_LIBRARIES = ['americana', 'toronto', 'europeanlibraries', 'library_of_congress', 'cdl',
     'biodiversity', 'university_of_illinois_urbana-champaign', 'bostonpubliclibrary', 'smithsonian',
     'metropolitanmuseumofart-gallery', 'getty_research_library', 'blc', 'nypl']
-async function searchArchive({ query, cat, lang, page = 1 }) {
+async function searchArchive({ query, cat, lang, page = 1, sort }) {
     const parts = []
     if (query) parts.push(`(${query})`)
     if (cat) parts.push(cat.ia)
@@ -164,7 +166,7 @@ async function searchArchive({ query, cat, lang, page = 1 }) {
     parts.push('mediatype:texts', `collection:(${IA_LIBRARIES.join(' OR ')})`, 'year:[1400 TO 1930]',
         '-collection:inlibrary', '-collection:printdisabled', '-collection:lendinglibrary',
         '-access-restricted-item:true', 'format:(PDF OR EPUB)')
-    const p = new URLSearchParams({ q: parts.join(' AND '), rows: '24', page: String(page), output: 'json', 'sort[]': 'downloads desc' })
+    const p = new URLSearchParams({ q: parts.join(' AND '), rows: '24', page: String(page), output: 'json', 'sort[]': sort === 'new' ? 'addeddate desc' : 'downloads desc' })
     for (const f of ['identifier', 'title', 'creator', 'year', 'downloads', 'subject', 'language']) p.append('fl[]', f)
     const data = await getJSON(`https://archive.org/advancedsearch.php?${p}`)
     const docs = data.response?.docs ?? []
@@ -203,7 +205,8 @@ async function resolveArchiveFile(item) {
 }
 
 // ---------- Standard Ebooks ----------
-async function searchStandard({ query, cat, lang, page = 1 }) {
+async function searchStandard({ query, cat, lang, page = 1, sort }) {
+    const popularity = sort === 'new' ? null : 'popularity' // zonder sort: nieuwste eerst
     if (lang?.key && lang.key !== 'en') return { items: [], more: false, total: 0 }
     const p = new URLSearchParams({ view: 'list', 'per-page': '24', page: String(page) })
     const base = 'https://standardebooks.org/ebooks'
@@ -212,11 +215,11 @@ async function searchStandard({ query, cat, lang, page = 1 }) {
         // met één onderwerp stuurt de site door naar een pagina die de app niet mag ophalen.
         p.append('tags[]', cat.seTag); p.append('tags[]', cat.seTag)
         if (query) p.set('query', query)
-        else p.set('sort', 'popularity')
+        else if (popularity) p.set('sort', popularity)
     } else {
         const q = [query, cat?.se].filter(Boolean).join(' ')
         if (q) p.set('query', q)
-        else p.set('sort', 'popularity')
+        else if (popularity) p.set('sort', popularity)
     }
     // Standard Ebooks weigert het doorgeefluik, dus altijd direct ophalen.
     const html = await getText(`${base}?${p}`)
@@ -276,6 +279,37 @@ async function searchWikisource({ query, cat, lang, page = 1 }) {
     return { items, more: words ? page * limit < total : true, total: words ? total : 0 }
 }
 
+// ---------- StoryWeaver (prentenboeken) ----------
+const SW_LANG = { nl: 'Dutch', en: 'English', de: 'German', fr: 'French' }
+// StoryWeaver-leesniveaus, met een leeftijd die er ongeveer bij past
+export const AGES = [
+    { key: '', label: 'Alle leeftijden' },
+    { key: '1', label: '± 3–5 jaar', note: 'beginnen met lezen / voorlezen' },
+    { key: '2', label: '± 5–7 jaar', note: 'leren lezen' },
+    { key: '3', label: '± 7–9 jaar', note: 'zelf lezen' },
+    { key: '4', label: '9+ jaar', note: 'vlot lezen' },
+]
+async function searchStoryweaver({ query, lang, page = 1, sort, age }) {
+    const p = new URLSearchParams({ page: String(page), per_page: '24' })
+    if (query) p.set('query', query)
+    if (age) p.append('levels[]', age)
+    if (lang?.key && SW_LANG[lang.key]) p.append('languages[]', SW_LANG[lang.key])
+    else { p.append('languages[]', 'Dutch'); p.append('languages[]', 'English') }
+    p.set('sort', sort === 'new' ? 'Newest' : 'Ratings')
+    const data = await getJSON(`https://storyweaver.org.in/api/v1/books-search?${p}`, { viaProxy: !!PROXY_URL })
+    const items = (data.data ?? []).map(b => ({
+        source: 'storyweaver', id: `storyweaver:${b.id}`, title: b.title,
+        author: (b.authors ?? []).map(a => a.name).join(', '),
+        year: b.level ? `Leesniveau ${b.level}` : '',
+        cover: b.coverImage?.sizes?.[2]?.url ?? b.coverImage?.sizes?.[0]?.url ?? null,
+        subjects: b.description ? [b.description] : [], language: { Dutch: 'Nederlands', English: 'Engels' }[b.language] ?? b.language,
+        page: `https://storyweaver.org.in/nl/stories/${b.slug}`,
+        file: null, external: true,
+    }))
+    const meta = data.metadata ?? {}
+    return { items, more: page < (meta.totalPages ?? 1), total: meta.hits ?? items.length }
+}
+
 // ---------- Open Library (te koop) ----------
 async function searchForSale({ query, cat, lang }) {
     const q = query || cat?.topic
@@ -302,7 +336,7 @@ const STORES = [
 // ================= scherm =================
 export function initDiscover(api) {
     const state = {
-        query: '', cat: null, lang: LANGS[0], source: '',
+        query: '', cat: null, lang: LANGS[0], source: '', sort: 'popular', age: '',
         results: { gutenberg: null, archive: null, standard: null, sale: null },
         pages: { gutenberg: 1, archive: 1, standard: 1 },
         token: 0,
@@ -329,6 +363,7 @@ export function initDiscover(api) {
     $('#d-langs').innerHTML = LANGS.map(l => `<button data-lang="${l.key}" class="${l.key ? '' : 'active'}">${esc(l.label)}</button>`).join('')
 
     const open = () => {
+        seenBefore = loadSeen() // momentopname: wat je bij vorige bezoeken al zag
         api.showScreen('discover')
         if (!state.results.gutenberg && !state.query && !state.cat) run()
         if (history.state?.discover !== true) history.pushState({ discover: true }, '')
@@ -349,6 +384,24 @@ export function initDiscover(api) {
         state.cat = state.cat?.key === key ? null : catList().find(c => c.key === key)
         markFilters(); run()
     })
+    function drawAges(show) {
+        const el = $('#d-ages')
+        el.hidden = !show
+        if (show) el.innerHTML = AGES.map(a => `<button data-age="${a.key}" class="${a.key === state.age ? 'active' : ''}" title="${esc(a.note ?? '')}">${esc(a.label)}</button>`).join('')
+    }
+    $('#d-ages').addEventListener('click', e => {
+        const b = e.target.closest('[data-age]')
+        if (!b) return
+        state.age = b.dataset.age
+        run()
+    })
+    $('#d-sort').addEventListener('click', e => {
+        const b = e.target.closest('[data-sort]')
+        if (!b) return
+        state.sort = b.dataset.sort
+        for (const x of screen.querySelectorAll('[data-sort]')) x.classList.toggle('active', x === b)
+        run()
+    })
     $('#d-langs').addEventListener('click', e => {
         const b = e.target.closest('[data-lang]')
         if (!b) return
@@ -360,22 +413,29 @@ export function initDiscover(api) {
         for (const b of screen.querySelectorAll('[data-lang]')) b.classList.toggle('active', b.dataset.lang === state.lang.key)
     }
 
-    const SEARCHERS = { gutenberg: searchGutenberg, archive: searchArchive, standard: searchStandard, wikisource: searchWikisource }
+    const SEARCHERS = { gutenberg: searchGutenberg, archive: searchArchive, standard: searchStandard, wikisource: searchWikisource, storyweaver: searchStoryweaver }
     const SOURCE_KEYS = Object.keys(SEARCHERS)
 
     async function run() {
         const token = ++state.token
-        const active = src => !state.source || state.source === src
+        // Prentenboeken alleen bij "Alle bronnen" zonder categorie, bij Kinderboeken, of als je de bron kiest
+        // Met een leeftijd gekozen: alleen prentenboeken (alleen die hebben leesniveaus).
+        const kidsMode = state.source === 'storyweaver' || state.cat?.key === 'kinderen' || state.cat?.key === 'se-childrens'
+        if (!kidsMode) state.age = ''
+        drawAges(kidsMode)
+        const active = src => state.age ? src === 'storyweaver' : src === 'storyweaver'
+            ? state.source === 'storyweaver' || (!state.source && (!state.cat || state.cat.key === 'kinderen'))
+            : !state.source || state.source === src
         state.pages = Object.fromEntries(SOURCE_KEYS.map(k => [k, 1]))
         state.results = Object.fromEntries(SOURCE_KEYS.map(k => [k, active(k) ? 'loading' : null]))
         state.results.sale = !state.source && (state.query || state.cat) ? 'loading' : null
         const what = [state.query && `"${state.query}"`, state.cat?.label, state.lang.key && state.lang.label].filter(Boolean).join(' · ')
-        $('#d-heading').textContent = what ? `Resultaten: ${what}` : 'Populaire gratis boeken'
+        $('#d-heading').textContent = what ? `Resultaten: ${what}` : state.sort === 'new' ? 'Pas toegevoegd' : 'Populaire gratis boeken'
         render()
-        const args = { query: state.query, cat: state.cat, lang: state.lang, page: 1 }
+        const args = { query: state.query, cat: state.cat, lang: state.lang, page: 1, sort: state.sort, age: state.age }
         for (const [src, fn] of Object.entries(SEARCHERS)) {
             if (!active(src)) continue
-            fn(args).then(r => { if (token === state.token) { state.results[src] = r; render() } })
+            fn(args).then(r => { if (token === state.token) { state.results[src] = r; render(); rememberSeen(src, r.items) } })
                 .catch(err => { console.warn(src, err); if (token === state.token) { state.results[src] = { error: true }; render() } })
         }
         if (state.results.sale) {
@@ -390,21 +450,35 @@ export function initDiscover(api) {
         const page = ++state.pages[src]
         prev.loadingMore = true; render()
         try {
-            const r = await SEARCHERS[src]({ query: state.query, cat: state.cat, lang: state.lang, page })
+            const r = await SEARCHERS[src]({ query: state.query, cat: state.cat, lang: state.lang, page, sort: state.sort, age: state.age })
             if (token !== state.token) return
             state.results[src] = { ...r, items: [...prev.items, ...r.items] }
+            rememberSeen(src, r.items)
         } catch { prev.loadingMore = false; api.toast('Meer laden lukte niet.', { error: true }) }
         render()
     }
 
     const owned = () => new Set(api.getBooks().map(b => b.sourceId).filter(Boolean))
 
+    // "Nieuw": boeken die je bij een vorig bezoek aan Nieuwste nog niet had gezien.
+    let seenBefore = null
+    const loadSeen = () => { try { return JSON.parse(localStorage.getItem('jl-seen') || '{}') } catch { return {} } }
+    const isNew = item => state.sort === 'new' && seenBefore?.[item.source]?.length && !seenBefore[item.source].includes(item.id)
+    function rememberSeen(src, items) {
+        if (state.sort !== 'new') return
+        const all = loadSeen()
+        const list = new Set(all[src] ?? [])
+        for (const i of items) list.add(i.id)
+        all[src] = [...list].slice(-800)
+        try { localStorage.setItem('jl-seen', JSON.stringify(all)) } catch {}
+    }
+
     function cardHTML(item, have) {
         const cover = item.cover
             ? `<img src="${esc(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'d-nocover',textContent:this.dataset.t}))" data-t="${esc(item.title.slice(0, 60))}">`
             : `<div class="d-nocover">${esc(item.title.slice(0, 60))}</div>`
         return `<button class="d-card" data-id="${esc(item.id)}">
-            <div class="d-cover">${cover}${have ? '<span class="badge done">In kast</span>' : ''}</div>
+            <div class="d-cover">${cover}${have ? '<span class="badge done">In kast</span>' : isNew(item) ? '<span class="badge">Nieuw</span>' : ''}</div>
             <div class="d-title">${esc(item.title)}</div>
             <div class="d-author">${esc(item.author || item.year || '')}</div></button>`
     }
@@ -414,6 +488,13 @@ export function initDiscover(api) {
         const meta = SOURCES[src]
         let body
         if (r === 'loading') body = `<div class="d-loading">Zoeken…</div>`
+        else if ((!r || r.error) && src === 'storyweaver') {
+            const p = new URLSearchParams({ language: SW_LANG[state.lang.key] ?? 'Dutch' })
+            if (state.age) p.set('level', state.age)
+            if (state.query) p.set('query', state.query)
+            body = `<div class="info-block">StoryWeaver kon ik nu niet in de app inlezen. Je kunt de prentenboeken wel direct op hun site bekijken${state.age ? ` (leesniveau ${state.age})` : ''}.
+                <div style="margin-top:10px"><a class="btn primary" href="https://storyweaver.org.in/nl/stories?${p}" target="_blank" rel="noopener">Prentenboeken bekijken op StoryWeaver</a></div></div>`
+        }
         else if (!r || r.error) body = `<div class="d-empty">${esc(meta.label)} reageert nu niet (of te traag). Probeer het later nog eens.</div>`
         else if (!r.items.length) body = `<div class="d-empty">Niets gevonden bij ${esc(meta.label)}.</div>`
         else {
@@ -465,16 +546,23 @@ export function initDiscover(api) {
                         <dt>Bron</dt><dd>${esc(SOURCES[item.source].label)}</dd>
                         ${item.year ? `<dt>Jaar</dt><dd>${esc(item.year)}</dd>` : ''}
                         ${item.language ? `<dt>Taal</dt><dd>${esc(item.language)}</dd>` : ''}
-                        <dt>Formaat</dt><dd data-format>${item.file ? esc(item.file.format) : 'even kijken…'}</dd>
+                        ${item.external ? '' : `<dt>Formaat</dt><dd data-format>${item.file ? esc(item.file.format) : 'even kijken…'}</dd>`}
                     </dl>
                 </div>
             </div>
             ${item.subjects?.length ? `<p style="font-size:.88rem">${item.subjects.map(esc).join(' · ')}</p>` : ''}
+            ${item.external ? `
+            <div class="info-block"><strong>Zo zet je dit boek in je kast</strong>
+                1. Tik op <em>Openen bij StoryWeaver</em> en log daar in met een gratis account (bijv. met Google).<br>
+                2. Kies onderaan <em>Download</em> en dan <b>ePub</b>.<br>
+                3. Zet het boek in je kast met de <b>+</b>-knop, of op Android via <b>Delen → Leeshoekje</b>.</div>
+            <div class="actions"><a class="btn primary" href="${esc(item.page)}" target="_blank" rel="noopener">Openen bij StoryWeaver</a></div>` : `
             <div class="d-progress" hidden><div class="meter"><i style="width:0%"></i></div><span>Downloaden…</span></div>
             <div class="actions">
                 <a class="btn ghost" href="${esc(item.page)}" target="_blank" rel="noopener">Bekijk op website</a>
                 <button class="btn primary" data-get ${have ? 'disabled' : ''}>${have ? '✓ Staat in je boekenkast' : 'In mijn boekenkast'}</button>
-            </div>`)
+            </div>`}`)
+        if (item.external) return
         if (item.source === 'archive' && !item.file) {
             try {
                 const f = await resolveArchiveFile(item)

@@ -8,7 +8,7 @@ import {
 } from './convert.js'
 import { initDiscover } from './discover.js'
 
-const APP_VERSION = '1.2.0'
+const APP_VERSION = '1.3.0'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -1040,6 +1040,30 @@ const discover = initDiscover({
 $('#btn-discover').onclick = () => discover.open()
 $('#btn-discover-empty').onclick = () => discover.open()
 
+// ================= vanzelf bijwerken =================
+// Staat er een nieuwe versie online, dan haalt de app die op. Ben je niet aan
+// het lezen, dan ververst hij meteen; anders krijg je een melding met een knop.
+async function setupUpdates() {
+    let reg
+    try { reg = await navigator.serviceWorker.register('sw.js') }
+    catch (e) { return console.warn('Service worker', e) }
+    const hadController = !!navigator.serviceWorker.controller
+    let reloading = false
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloading) return // eerste installatie: niets te verversen
+        if ($('#reader').classList.contains('active')) {
+            const t = $('#toast')
+            t.innerHTML = 'Er is een nieuwe versie van de app. <button class="btn" style="margin-left:10px;min-height:34px;padding:6px 14px">Vernieuwen</button>'
+            t.classList.remove('error'); t.classList.add('show')
+            clearTimeout(toastTimer)
+            t.querySelector('button').onclick = () => { reloading = true; location.reload() }
+        } else { reloading = true; location.reload() }
+    })
+    const check = () => reg.update().catch(() => {})
+    setInterval(check, 60 * 60 * 1000)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
+}
+
 // ================= start =================
 async function start() {
     applyAppTheme()
@@ -1048,9 +1072,7 @@ async function start() {
     if (history.state) history.replaceState(null, '')
     checkInbox()
     const devHost = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw=1')
-    if ('serviceWorker' in navigator && window.isSecureContext && !devHost) {
-        navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker', e))
-    }
+    if ('serviceWorker' in navigator && window.isSecureContext && !devHost) setupUpdates()
     setInterval(() => { if ($('#library').classList.contains('active')) $('#greeting').textContent = greeting() }, 60000)
 }
 start().catch(e => {
