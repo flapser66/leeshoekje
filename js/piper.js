@@ -12,7 +12,7 @@ export const BUILTIN_VOICES = {
     },
     'en-gb-man': {
         label: 'Britse man', lang: 'en', model: 'en/en_GB/vctk/medium/en_GB-vctk-medium', size: 77,
-        speaker: 24, noiseScale: 0.7, noiseW: 0.85, lengthScale: 1.0,
+        speaker: 24, noiseScale: 0.55, noiseW: 0.6, lengthScale: 1.03,
         credit: 'Stem “VCTK spreker 24”: Piper (MIT), getraind op het CSTR VCTK Corpus van de Universiteit van Edinburgh (CC BY 4.0)',
     },
 }
