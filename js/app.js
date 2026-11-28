@@ -545,7 +545,7 @@ $('#btn-link-profile').onclick = linkProfile
 
 // ---------- synchroniseren ----------
 let syncTimer = null
-function syncSoon(ms = 8000) {
+function syncSoon(ms = 2000) {
     if (!profile?.kluis) return
     clearTimeout(syncTimer)
     syncTimer = setTimeout(runSync, ms)
@@ -576,11 +576,11 @@ async function runSync({ manual = false } = {}) {
     updateOnlineStatus()
 }
 S.changes.addEventListener('change', () => syncSoon())
-// normaal elke 2 minuten; vlak na koppelen of online zetten elke 15 seconden
+// zolang de app open is elke 20 seconden; vlak na koppelen of online zetten elke 10 seconden
 let fastSyncUntil = 0, lastAuto = 0
 setInterval(() => {
     if (document.visibilityState !== 'visible') return
-    const every = Date.now() < fastSyncUntil ? 15000 : 120000
+    const every = Date.now() < fastSyncUntil ? 10000 : 20000
     if (Date.now() - lastAuto >= every) { lastAuto = Date.now(); runSync() }
 }, 5000)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(800) })
