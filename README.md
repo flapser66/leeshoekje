@@ -14,7 +14,7 @@ Een eigen e-reader die in de browser draait en die je als app op je tablet zet (
 - Leeslicht: warmte en dimmen
 - 's Avonds vanzelf het thema Nacht, tussen tijden die je zelf kiest
 - Voorlezen: de zin die wordt voorgelezen licht op, en de app bladert vanzelf door. Er gaat geen tekst naar internet.
-  - Engelse boeken: twee ingebouwde, natuurlijk klinkende stemmen (een Britse vrouw en een Amerikaanse man). Ze worden één keer gedownload (63 en 79 MB) en werken daarna offline.
+  - Engelse boeken: twee ingebouwde, natuurlijk klinkende stemmen (een Amerikaanse vrouw en een Amerikaanse man, uit luisterboekopnames, dus ze ademen natuurlijk). Ze zitten samen in één download van 79 MB en werken daarna offline.
   - Andere talen: de stemmen van je apparaat. De app kiest vanzelf de best klinkende.
 - Betekenis van een woord: selecteer een woord en tik op *Betekenis* (WikiWoordenboek, alleen het woord gaat naar internet)
 - Reservekopie: boeken, markeringen, notities en leesplek in één bestand, om terug te zetten of over te zetten naar een ander apparaat

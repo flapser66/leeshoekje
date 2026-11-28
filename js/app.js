@@ -12,7 +12,7 @@ import { lookup as lookupWord, wordFromSelection, OfflineError } from './diction
 import * as Piper from './piper.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.8.3'
+const APP_VERSION = '1.8.4'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -823,7 +823,9 @@ async function voiceDialog() {
     const isBuiltin = String(chosen || '').startsWith('builtin:')
     const d = openDialog(`<h3>Voorlezen</h3>
         ${builtins.length ? `<div class="setting"><div class="setting-label">Ingebouwde stemmen</div>
-            <p class="builtin-note">Deze klinken het natuurlijkst. Ze worden één keer gedownload en werken daarna ook zonder internet.</p>
+            <p class="builtin-note">Deze klinken het natuurlijkst. ${new Set(builtins.map(([, v]) => v.model)).size === 1 && builtins.length > 1
+                ? 'Ze zitten samen in één download en werken daarna ook zonder internet.'
+                : 'Ze worden één keer gedownload en werken daarna ook zonder internet.'}</p>
             <div class="builtin-list">${builtins.map(([key, v]) => `<div class="builtin-row" data-key="${key}">
                 <div class="builtin-name"><strong>${esc(v.label)}</strong><span class="builtin-size">${v.size} MB</span></div>
                 <div class="builtin-act"></div></div>`).join('')}</div></div>` : ''}
