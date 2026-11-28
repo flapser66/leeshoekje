@@ -9,9 +9,10 @@ import {
 import { initDiscover } from './discover.js'
 import * as Backup from './backup.js'
 import { lookup as lookupWord, wordFromSelection, OfflineError } from './dictionary.js'
+import * as Piper from './piper.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.7.0'
+const APP_VERSION = '1.8.0'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -401,6 +402,9 @@ $('#btn-lib-settings').onclick = async () => {
         <div class="info-block"><strong>Kleuren van de boekenkast</strong>
             <div class="tabs" data-apptheme style="margin-top:6px">
                 <button data-v="auto">Automatisch</button><button data-v="light">Licht</button><button data-v="dark">Donker</button></div></div>
+        <div class="info-block"><strong>Stemmen en licenties</strong>
+            <span style="font-size:.85rem">${Object.values(Piper.BUILTIN_VOICES).map(v => esc(v.credit)).join('<br>')}<br>
+            Spraaktechniek: Piper (MIT), espeak-ng (GPL-3.0) en ONNX Runtime (MIT). Woordenboek: WikiWoordenboek (CC BY-SA).</span></div>
         <div class="info-block"><strong>Ondersteunde formaten</strong>${SUPPORTED_LIST}.
             Boeken met DRM (kopieerbeveiliging) uit winkels zoals Kobo of Amazon kan geen andere app openen.</div>
         <div class="actions"><button class="btn primary" data-ok>Sluiten</button></div>`)
@@ -755,24 +759,27 @@ function updateTtsBar({ active, playing, ended }) {
     bar.querySelector('[data-tts="toggle"]').setAttribute('aria-label', playing ? 'Pauze' : 'Verder voorlezen')
     bar.querySelector('[data-tts="rate"]').textContent = fmtRate(settings.ttsRate || 1)
     if (ended) toast('Einde van het boek')
+    if (arguments[0]?.fallback) toast('De ingebouwde stem lukt hier niet; ik gebruik de stem van je apparaat.', { ms: 5000 })
 }
 
 async function startReadAloud() {
     if (!R || R.fixed) return
     if (!ttsSupported()) return toast('Voorlezen kan niet in deze browser.', { error: true })
     await voicesReady()
-    if (!voicesFor(bookLang()).length) return voiceDialog()
+    const l2 = String(bookLang()).toLowerCase().split(/[-_]/)[0]
+    const builtin = settings.ttsVoices?.[l2]?.startsWith('builtin:')
+    if (!builtin && !voicesFor(bookLang()).length) return voiceDialog()
     R.tts ??= new ReadAloud({
         view: R.view, lang: bookLang(), getLocation: () => R?.loc, settings, onState: updateTtsBar,
     })
     setBars(false)
     if (!await R.tts.start()) toast('Voorlezen lukt hier niet.', { error: true })
 }
-$('#r-btn-tts').onclick = () => R?.tts?.active ? R.tts.toggle() : startReadAloud()
+$('#r-btn-tts').onclick = () => { Piper.unlockAudio(); R?.tts?.active ? R.tts.toggle() : startReadAloud() }
 $('#tts-bar').addEventListener('click', e => {
     const act = e.target.closest('button')?.dataset.tts
     if (!act || !R?.tts) return
-    if (act === 'toggle') R.tts.toggle()
+    if (act === 'toggle') { Piper.unlockAudio(); R.tts.toggle() }
     else if (act === 'prev') R.tts.skip(-1)
     else if (act === 'next') R.tts.skip(1)
     else if (act === 'stop') R.tts.stop()
@@ -805,33 +812,102 @@ async function voiceDialog() {
         : `Op Android: <em>Instellingen → Systeem → Talen → Tekst-naar-spraak</em>. Kies <b>Google</b> als engine,
             tik op het tandwiel → <em>Spraakgegevens installeren</em> → Nederlands, en kies een stem.
             Sluit daarna de app helemaal af en open hem opnieuw.`}</div>`
-    if (!list.length) {
+    if (!list.length && !(Piper.piperSupported() && Piper.builtinFor(lang).length)) {
         openDialog(`<h3>Geen stem gevonden</h3>
             <p>Op dit apparaat staat nog geen stem voor de taal van dit boek${l2 ? ` (${esc(l2)})` : ''}.</p>${tips}
             <div class="actions"><button class="btn primary" data-ok>OK</button></div>`)
             .querySelector('[data-ok]').onclick = () => closeDialog()
         return
     }
+    const builtins = Piper.piperSupported() ? Piper.builtinFor(lang) : []
+    const isBuiltin = String(chosen || '').startsWith('builtin:')
     const d = openDialog(`<h3>Voorlezen</h3>
-        <div class="setting"><div class="setting-label">Stem</div>
-            <select id="tts-voice" class="tts-select">${list.map((v, i) => `<option value="${esc(v.voiceURI)}"${v === current ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (klinkt het best)' : voiceScore(v) < 0 ? ' (klinkt robotachtig)' : ''}</option>`).join('')}</select></div>
+        ${builtins.length ? `<div class="setting"><div class="setting-label">Ingebouwde stemmen</div>
+            <p class="builtin-note">Deze klinken het natuurlijkst. Ze worden één keer gedownload en werken daarna ook zonder internet.</p>
+            <div class="builtin-list">${builtins.map(([key, v]) => `<div class="builtin-row" data-key="${key}">
+                <div class="builtin-name"><strong>${esc(v.label)}</strong><span class="builtin-size">${v.size} MB</span></div>
+                <div class="builtin-act"></div></div>`).join('')}</div></div>` : ''}
+        ${list.length ? `<div class="setting"><div class="setting-label">${builtins.length ? 'Of een stem van je apparaat' : 'Stem'}</div>
+            <select id="tts-voice" class="tts-select">${isBuiltin ? '<option value="" selected>Kies een stem van je apparaat…</option>' : ''}${list.map((v, i) => `<option value="${esc(v.voiceURI)}"${!isBuiltin && v === current ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (klinkt het best)' : voiceScore(v) < 0 ? ' (klinkt robotachtig)' : ''}</option>`).join('')}</select></div>` : ''}
         <div class="setting"><div class="setting-label">Snelheid <span id="tts-rate-label">${fmtRate(settings.ttsRate || 1)}</span></div>
             <input type="range" id="tts-rate" min="0.6" max="1.8" step="0.05" value="${settings.ttsRate || 1}"></div>
-        ${tips}
+        ${builtins.length ? '' : tips}
         <div class="actions"><button class="btn ghost" data-try>Laat horen</button><button class="btn primary" data-ok>Klaar</button></div>`)
-    const pick = () => list.find(v => v.voiceURI === d.querySelector('#tts-voice').value)
-    d.querySelector('#tts-voice').onchange = () => {
-        settings.ttsVoices = { ...settings.ttsVoices, [l2]: d.querySelector('#tts-voice').value }
+    const setVoice = value => {
+        settings.ttsVoices = { ...settings.ttsVoices, [l2]: value }
         saveSettings(); R?.tts?.refresh()
     }
+    // ingebouwde stemmen: downloaden, kiezen, verwijderen
+    const renderBuiltin = async row => {
+        const key = row.dataset.key
+        const act = row.querySelector('.builtin-act')
+        const inUse = settings.ttsVoices?.[l2] === `builtin:${key}`
+        if (row.dataset.busy) return
+        if (!await Piper.isDownloaded(key)) {
+            act.innerHTML = '<button class="btn ghost small" data-dl>Downloaden</button>'
+            act.querySelector('[data-dl]').onclick = async () => {
+                row.dataset.busy = '1'
+                act.innerHTML = '<div class="meter dl"><i style="width:0%"></i></div><span class="muted dl-pct">0%</span>'
+                try {
+                    await Piper.download(key, f => {
+                        act.querySelector('.meter i').style.width = `${Math.round(f * 100)}%`
+                        act.querySelector('.dl-pct').textContent = `${Math.round(f * 100)}%`
+                    })
+                    S.requestPersist()
+                    setVoice(`builtin:${key}`)
+                    const sel = d.querySelector('#tts-voice'); if (sel) sel.value = ''
+                } catch (e) {
+                    console.warn(e)
+                    toast(navigator.onLine ? 'Downloaden is niet gelukt. Probeer het later nog eens.' : 'Voor het downloaden heb je internet nodig.', { error: true })
+                }
+                delete row.dataset.busy
+                renderAll()
+            }
+            return
+        }
+        act.innerHTML = inUse
+            ? '<span class="builtin-on">✓ In gebruik</span><button class="txt-btn" data-rm>Verwijderen</button>'
+            : '<button class="btn primary small" data-use>Gebruiken</button><button class="txt-btn" data-rm>Verwijderen</button>'
+        act.querySelector('[data-use]')?.addEventListener('click', () => {
+            setVoice(`builtin:${key}`)
+            const sel = d.querySelector('#tts-voice'); if (sel) sel.value = ''
+            renderAll()
+        })
+        act.querySelector('[data-rm]').onclick = async () => {
+            await Piper.removeVoice(key)
+            if (settings.ttsVoices?.[l2] === `builtin:${key}`) setVoice(list[0]?.voiceURI ?? '')
+            renderAll()
+        }
+    }
+    const renderAll = () => d.querySelectorAll('.builtin-row').forEach(renderBuiltin)
+    renderAll()
+    d.querySelector('#tts-voice')?.addEventListener('change', e => { if (e.target.value) { setVoice(e.target.value); renderAll() } })
     d.querySelector('#tts-rate').oninput = e => {
         settings.ttsRate = parseFloat(e.target.value)
         d.querySelector('#tts-rate-label').textContent = fmtRate(settings.ttsRate)
         saveSettings(); updateTtsBar(R?.tts ?? { active: false })
     }
     d.querySelector('#tts-rate').onchange = () => R?.tts?.refresh()
-    d.querySelector('[data-try]').onclick = () => { R?.tts?.pause(); sampleVoice(pick(), settings.ttsRate, SAMPLE[l2] ?? SAMPLE.en) }
-    d.querySelector('[data-ok]').onclick = () => closeDialog()
+    let sampler = null
+    d.querySelector('[data-try]').onclick = async () => {
+        Piper.unlockAudio()
+        R?.tts?.pause()
+        const text = SAMPLE[l2] ?? SAMPLE.en
+        const cur = settings.ttsVoices?.[l2] ?? ''
+        if (cur.startsWith('builtin:') && await Piper.isDownloaded(cur.slice(8))) {
+            try {
+                if (sampler?.key !== cur.slice(8)) { sampler?.destroy(); sampler = new Piper.PiperVoice(cur.slice(8)) }
+                d.querySelector('[data-try]').textContent = 'Even geduld…'
+                const buf = await sampler.get(text, settings.ttsRate || 1)
+                d.querySelector('[data-try]').textContent = 'Laat horen'
+                sampler.play(buf)
+            } catch (e) { console.warn(e); toast('Afspelen lukte niet.', { error: true }) }
+            return
+        }
+        const v = list.find(x => x.voiceURI === cur) ?? list[0]
+        sampleVoice(v, settings.ttsRate, text)
+    }
+    d.querySelector('[data-ok]').onclick = () => { sampler?.destroy(); closeDialog() }
 }
 $('#set-voice').onclick = () => { closePanels(); voiceDialog() }
 

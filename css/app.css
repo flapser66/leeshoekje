@@ -348,6 +348,17 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 #reader.bars .tts-bar { bottom: calc(var(--safe-b) + 128px); }
 #reader[data-theme="eink"] .tts-bar { backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; border-color: var(--r-fg); transition: none; }
 #reader[data-theme="eink"] .tts-bar .tts-play { background: var(--r-fg); color: var(--r-bg); }
+.builtin-list { display: grid; gap: 8px; }
+.builtin-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.builtin-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.builtin-size { font-size: .8rem; color: var(--muted); }
+.builtin-note { margin: 0 0 8px; font-size: .85rem; color: var(--muted); }
+.builtin-act { display: flex; align-items: center; gap: 8px; flex: none; }
+.builtin-on { font-weight: 700; color: var(--copper); }
+.btn.small { padding: 7px 12px; min-height: 36px; font-size: .88rem; }
+.txt-btn { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .82rem; text-decoration: underline; cursor: pointer; padding: 4px; }
+.meter.dl { width: 90px; margin: 0; }
+.dl-pct { font-size: .8rem; min-width: 34px; }
 .tts-select { width: 100%; font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
 /* woord opzoeken */
 #tts-rate { width: 100%; }

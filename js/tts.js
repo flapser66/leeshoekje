@@ -2,6 +2,8 @@
 // Er gaat geen tekst naar internet. Hoe natuurlijk het klinkt, hangt af van de stemmen
 // op het apparaat; daarom kiezen we vanzelf de best klinkende stem die er is.
 
+import { PiperVoice, BUILTIN_VOICES } from './piper.js'
+
 export const ttsSupported = () => 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
 
 // ---------- stemmen ----------
@@ -145,6 +147,23 @@ export class ReadAloud {
         document.addEventListener('visibilitychange', this.onVisible)
     }
 
+    // ingebouwde stem (Piper) als die voor deze taal gekozen is
+    get builtinKey() {
+        const chosen = this.settings.ttsVoices?.[langOf(this.lang)]
+        const key = chosen?.startsWith('builtin:') ? chosen.slice(8) : null
+        return key && BUILTIN_VOICES[key] && !this.piperFailed?.has(key) ? key : null
+    }
+    #piper() {
+        const key = this.builtinKey
+        if (!key) return null
+        if (this.piper?.key !== key) { this.piper?.destroy(); this.piper = new PiperVoice(key) }
+        return this.piper
+    }
+    #cancelAudio() {
+        try { speechSynthesis.cancel() } catch {}
+        this.piper?.stop()
+    }
+
     get voice() {
         const list = voicesFor(this.lang)
         const chosen = this.settings.ttsVoices?.[langOf(this.lang)]
@@ -199,7 +218,7 @@ export class ReadAloud {
         if (!this.active) return
         this.playing = false
         this.token++
-        speechSynthesis.cancel()
+        this.#cancelAudio()
         this.#unlockScreen()
         this.#emit()
     }
@@ -218,7 +237,7 @@ export class ReadAloud {
         this.token++
         this.playing = false
         this.active = false
-        try { speechSynthesis.cancel() } catch {}
+        this.#cancelAudio()
         this.#clearHighlight()
         this.#unlockScreen()
         this.#emit()
@@ -226,19 +245,21 @@ export class ReadAloud {
 
     destroy() {
         this.stop()
+        this.piper?.destroy()
+        this.piper = null
         document.removeEventListener('visibilitychange', this.onVisible)
     }
 
     skip(dir) {
         if (!this.active) return
         this.i = Math.max(0, Math.min(this.items.length - 1, this.i + dir))
-        if (this.playing) { this.token++; speechSynthesis.cancel(); this.#speak() }
+        if (this.playing) { this.token++; this.#cancelAudio(); this.#speak() }
         else this.#show(this.items[this.i])
     }
 
     // stem of snelheid veranderd: de huidige zin opnieuw beginnen
     refresh() {
-        if (this.active && this.playing) { this.token++; speechSynthesis.cancel(); this.#speak() }
+        if (this.active && this.playing) { this.token++; this.#cancelAudio(); this.#speak() }
     }
 
     // de lezer heeft zelf gebladerd: verder vanaf die bladzijde
@@ -256,7 +277,7 @@ export class ReadAloud {
     #restartHere() {
         const wasPlaying = this.playing
         this.token++
-        speechSynthesis.cancel()
+        this.#cancelAudio()
         if (!this.#load()) return this.stop()
         this.i = this.#startIndexFromLocation()
         if (wasPlaying) this.#speak()
@@ -291,6 +312,8 @@ export class ReadAloud {
     #speak() {
         if (!this.playing) return
         if (this.i >= this.items.length) return this.#nextSection()
+        const piper = this.#piper()
+        if (piper) return this.#speakBuiltin(piper)
         const token = ++this.token
         const item = this.items[this.i]
         this.#show(item)
@@ -313,6 +336,32 @@ export class ReadAloud {
         // Chrome blijft soms hangen als er nog iets in de wachtrij staat
         if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel()
         speechSynthesis.speak(u)
+    }
+
+    async #speakBuiltin(piper) {
+        const token = ++this.token
+        const item = this.items[this.i]
+        this.#show(item)
+        const rate = this.settings.ttsRate || 1
+        // de volgende zinnen alvast klaarmaken, zodat er geen gaten vallen
+        for (let k = 1; k <= 2; k++) { const n = this.items[this.i + k]; if (n) piper.get(n.text, rate).catch(() => {}) }
+        let buf
+        try { buf = await piper.get(item.text, rate) }
+        catch (e) {
+            if (token !== this.token) return
+            console.warn('ingebouwde stem', e)
+            if (/niet gedownload|stem niet geladen|WebAssembly|wasm/i.test(e.message)) {
+                // terugvallen op de stem van het apparaat
+                ;(this.piperFailed ??= new Set()).add(piper.key)
+                this.onState?.({ active: this.active, playing: this.playing, fallback: true })
+            } else this.i++
+            return this.#speak()
+        }
+        if (token !== this.token || !this.playing) return
+        const finished = await piper.play(buf)
+        if (!finished || token !== this.token || !this.playing) return
+        this.i++
+        this.#speak()
     }
 
     #highlight(range) {

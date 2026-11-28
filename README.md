@@ -13,7 +13,9 @@ Een eigen e-reader die in de browser draait en die je als app op je tablet zet (
 - Bladzijden of scrollen, twee kolommen in liggende stand
 - Leeslicht: warmte en dimmen
 - 's Avonds vanzelf het thema Nacht, tussen tijden die je zelf kiest
-- Voorlezen met de stemmen van je apparaat: de zin die wordt voorgelezen licht op, en de app bladert vanzelf door. Er gaat geen tekst naar internet.
+- Voorlezen: de zin die wordt voorgelezen licht op, en de app bladert vanzelf door. Er gaat geen tekst naar internet.
+  - Engelse boeken: twee ingebouwde, natuurlijk klinkende stemmen (een Britse vrouw en een Britse man). Ze worden één keer gedownload (63 en 77 MB) en werken daarna offline.
+  - Andere talen: de stemmen van je apparaat. De app kiest vanzelf de best klinkende.
 - Betekenis van een woord: selecteer een woord en tik op *Betekenis* (WikiWoordenboek, alleen het woord gaat naar internet)
 - Reservekopie: boeken, markeringen, notities en leesplek in één bestand, om terug te zetten of over te zetten naar een ander apparaat
 - Voortgang in procenten en de resterende leestijd per hoofdstuk
@@ -30,7 +32,7 @@ Niet mogelijk: boeken met DRM (kopieerbeveiliging) uit winkels, CBR, CB7, DjVu, 
 - **Android (Chrome):** open de link, tik op ⋮ en kies *App installeren*.
 
 ## Techniek
-Statische webapp zonder build-stap. Voor het weergeven van boeken gebruikt hij [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT, vaste versie `78914ae`, met PDF.js) en voor Word-bestanden [mammoth.js](https://github.com/mwilliamson/mammoth.js) (BSD-2). Ook lokaal te testen met:
+Statische webapp zonder build-stap. De ingebouwde stemmen gebruiken [Piper](https://github.com/rhasspy/piper) via ONNX Runtime en espeak-ng in WebAssembly (zie `lib/piper/README.md` voor herkomst en licenties). Voor het weergeven van boeken gebruikt hij [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT, vaste versie `78914ae`, met PDF.js) en voor Word-bestanden [mammoth.js](https://github.com/mwilliamson/mammoth.js) (BSD-2). Ook lokaal te testen met:
 
 ```
 python -m http.server 8765
