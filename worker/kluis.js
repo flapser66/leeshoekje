@@ -72,14 +72,15 @@ export default {
             if (request.method === 'GET') {
                 const obj = await env.BOEKEN.get(key)
                 if (!obj) return reply({}, 200, { ETag: '"leeg"' })
-                return reply(obj.body, 200, { ETag: obj.httpEtag, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+                return reply(obj.body, 200, { ETag: obj.httpEtag, 'Content-Type': 'application/json', 'Cache-Control': 'no-store, no-transform' })
             }
             if (request.method === 'PUT') {
                 const body = await request.text()
                 if (body.length > 20 * 1024 * 1024) return reply({ fout: 'Te groot.' }, 413)
                 try { JSON.parse(body) } catch { return reply({ fout: 'Geen geldige gegevens.' }, 400) }
                 // alleen opslaan als niemand anders er intussen iets aan veranderd heeft
-                const want = request.headers.get('If-Match') || ''
+                // Cloudflare kan onderweg W/"…" van het versienummer maken; die vorm ook accepteren
+                const want = (request.headers.get('If-Match') || '').replace(/^W\//i, '')
                 const current = await env.BOEKEN.head(key)
                 const currentTag = current ? current.httpEtag : '"leeg"'
                 if (want && want !== currentTag) return reply({ fout: 'Intussen gewijzigd.' }, 412)

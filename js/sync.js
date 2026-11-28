@@ -52,6 +52,10 @@ const LOCAL_ONLY = ['storedIn']
 const strip = b => { const o = { ...b }; for (const k of LOCAL_ONLY) delete o[k]; return o }
 const stamp = x => x?.updatedAt || x?.modified || x?.created || x?.added || 0
 
+// Cloudflare maakt van een versienummer onderweg soms een "zwakke" versie (W/"abc") als het antwoord
+// gecomprimeerd wordt. De kluis kent alleen "abc"; zonder dit weigert hij elke keer met 'intussen gewijzigd'.
+const cleanTag = t => String(t || '"leeg"').replace(/^W\//i, '')
+
 let running = null
 let again = false
 
@@ -71,7 +75,7 @@ export function sync(code, opts) {
 async function syncOnce(code, { onProgress, onUpdate, name } = {}) {
     for (let attempt = 0; attempt < 4; attempt++) {
         const res = await call(code, '/staat')
-        const etag = res.headers.get('ETag') || '"leeg"'
+        const etag = cleanTag(res.headers.get('ETag'))
         const remote = await res.json()
         const rBooks = remote.books ?? {}, rNotes = remote.notes ?? {}, rDeleted = remote.deleted ?? {}
 
@@ -105,7 +109,7 @@ async function syncOnce(code, { onProgress, onUpdate, name } = {}) {
         report.name = state.name
         let tag
         try {
-            tag = (await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': etag } })).headers.get('ETag')
+            tag = cleanTag((await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': etag } })).headers.get('ETag'))
         } catch (e) {
             if (e.status === 412) continue
             throw e
@@ -147,7 +151,7 @@ async function syncOnce(code, { onProgress, onUpdate, name } = {}) {
             await S.quietly(() => S.updateBook(b.id, { cloudFile: true }, { local: true }))
             state.updated = Date.now()
             try {
-                tag = (await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': tag } })).headers.get('ETag')
+                tag = cleanTag((await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': tag } })).headers.get('ETag'))
             } catch (e) {
                 // iemand anders veranderde intussen iets: de volgende ronde voegt alles weer samen
                 if (e.status === 412) { again = true; break }
