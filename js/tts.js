@@ -3,6 +3,7 @@
 // op het apparaat; daarom kiezen we vanzelf de best klinkende stem die er is.
 
 import { PiperVoice, BUILTIN_VOICES } from './piper.js'
+import { speakable } from './numerals.js'
 
 export const ttsSupported = () => 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
 
@@ -349,7 +350,7 @@ export class ReadAloud {
         const token = ++this.token
         const item = this.items[this.i]
         this.#show(item)
-        const u = new SpeechSynthesisUtterance(item.text)
+        const u = new SpeechSynthesisUtterance(this.#spoken(item))
         const v = this.voice
         if (v) { u.voice = v; u.lang = v.lang } else u.lang = this.lang
         u.rate = this.settings.ttsRate || 1
@@ -376,9 +377,9 @@ export class ReadAloud {
         this.#show(item)
         const rate = this.settings.ttsRate || 1
         // de volgende zinnen alvast klaarmaken, zodat er geen gaten vallen
-        for (let k = 1; k <= 2; k++) { const n = this.items[this.i + k]; if (n) piper.get(n.text, rate).catch(() => {}) }
+        for (let k = 1; k <= 2; k++) { const n = this.items[this.i + k]; if (n) piper.get(this.#spoken(n), rate).catch(() => {}) }
         let buf
-        try { buf = await piper.get(item.text, rate) }
+        try { buf = await piper.get(this.#spoken(item), rate) }
         catch (e) {
             if (token !== this.token) return
             console.warn('ingebouwde stem', e)
@@ -400,6 +401,13 @@ export class ReadAloud {
         }
         this.i++
         this.#speak()
+    }
+
+    // de tekst zoals hij uitgesproken moet worden (Romeinse cijfers als getal)
+    #spoken(item) {
+        const tag = item.block.el.tagName
+        const heading = /^H[1-6]$/.test(tag) || item.block.text.trim() === item.text.trim()
+        return speakable(item.text, this.lang, { heading })
     }
 
     // pauze in milliseconden na een stuk tekst
