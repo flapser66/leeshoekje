@@ -392,8 +392,24 @@ export class ReadAloud {
         if (token !== this.token || !this.playing) return
         const finished = await piper.play(buf)
         if (!finished || token !== this.token || !this.playing) return
+        // even stil, zoals een voorlezer die na een zin of alinea pauzeert
+        const pause = this.#pauseAfter(item, this.items[this.i + 1]) / Math.max(0.5, rate)
+        if (pause > 0) {
+            await new Promise(r => setTimeout(r, pause))
+            if (token !== this.token || !this.playing) return
+        }
         this.i++
         this.#speak()
+    }
+
+    // pauze in milliseconden na een stuk tekst
+    #pauseAfter(item, next) {
+        if (!next) return 900                                         // einde van het hoofdstuk
+        if (/^H[1-6]$/.test(item.block.el.tagName)) return 900        // na een kopje
+        if (next.block !== item.block) return 750                     // einde van een alinea
+        if (/[.!?…]["'”’»)\]]*\s*$/.test(item.text)) return 420       // einde van een zin
+        if (/[;:]\s*$/.test(item.text)) return 300
+        return 150                                                    // een opgeknipte lange zin
     }
 
     #highlight(range) {
