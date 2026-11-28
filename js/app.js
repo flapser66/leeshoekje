@@ -10,9 +10,10 @@ import { initDiscover } from './discover.js'
 import * as Backup from './backup.js'
 import { lookup as lookupWord, wordFromSelection, OfflineError } from './dictionary.js'
 import * as Piper from './piper.js'
+import * as Sync from './sync.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.8.4'
+const APP_VERSION = '1.9.0'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -159,7 +160,8 @@ function renderLibrary() {
     }
     shelf.innerHTML = list.map(b => {
         const st = statusOf(b)
-        const badge = st === 'new' ? '<span class="badge">Nieuw</span>' : st === 'done' ? '<span class="badge done">Uit</span>' : ''
+        const badge = (st === 'new' ? '<span class="badge">Nieuw</span>' : st === 'done' ? '<span class="badge done">Uit</span>' : '')
+            + (b.storedIn === 'cloud' ? '<span class="badge cloud" title="Staat online; wordt gedownload als je het opent"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z"/><path d="M12 10v6m-2.5-2.5L12 16l2.5-2.5"/></svg></span>' : '')
         return `<div class="book" data-id="${b.id}">
             <div style="position:relative">${coverHTML(b)}${badge}
                 <button class="book-more" data-more aria-label="Meer over ${esc(b.title)}"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
@@ -388,6 +390,7 @@ $('#btn-lib-settings').onclick = async () => {
             <b>iPad:</b> tik in Safari op het deel-icoon (vierkantje met pijl) en kies <em>Zet op beginscherm</em>.<br>
             <b>Android:</b> tik in Chrome op ⋮ en kies <em>App installeren</em> of <em>Toevoegen aan startscherm</em>.
             ${installPrompt ? '<div style="margin-top:10px"><button class="btn primary" data-install>Nu installeren</button></div>' : ''}</div>`}
+        ${onlineBlockHTML()}
         <div class="info-block"><strong>Reservekopie</strong>
             Bewaar je boeken, markeringen, notities en leesplek in één bestand. Daarmee zet je alles terug
             op een nieuw apparaat, of zet je je boeken over van je tablet naar je telefoon.
@@ -409,6 +412,7 @@ $('#btn-lib-settings').onclick = async () => {
             Boeken met DRM (kopieerbeveiliging) uit winkels zoals Kobo of Amazon kan geen andere app openen.</div>
         <div class="actions"><button class="btn primary" data-ok>Sluiten</button></div>`)
     d.querySelector('[data-ok]').onclick = () => closeDialog()
+    wireOnlineBlock(d)
     for (const btn of d.querySelectorAll('[data-backup]')) btn.onclick = () => createBackup(btn.dataset.backup === 'full')
     d.querySelector('[data-restore]').onclick = () => $('#restore-input').click()
     d.querySelector('[data-persist]')?.addEventListener('click', async () => {
@@ -426,6 +430,231 @@ $('#btn-lib-settings').onclick = async () => {
         const v = e.target.closest('button')?.dataset.v
         if (!v) return
         settings.appTheme = v; saveSettings(); applyAppTheme(); mark()
+    }
+}
+
+// ================= leeshoekjes en online kluis =================
+// Elk leeshoekje heeft een eigen boekenkast op dit apparaat (en eventueel online een kluis met code)
+const loadProfiles = () => { try { return JSON.parse(localStorage.getItem('jl-profiles') || '[]') } catch { return [] } }
+const saveProfiles = list => { try { localStorage.setItem('jl-profiles', JSON.stringify(list)) } catch {} }
+let profiles = loadProfiles()
+let profile = null
+let lastSync = 0, syncError = ''
+
+function setWordmark(name) {
+    const n = String(name || 'Leeshoekje').trim()
+    const i = n.indexOf(' ')
+    $('#wordmark').innerHTML = i > 0 ? `<span class="wm-small">${esc(n.slice(0, i))}</span> <em>${esc(n.slice(i + 1))}</em>` : `<em>${esc(n)}</em>`
+    document.title = n
+    $('#brand-sync').hidden = !profile?.kluis
+}
+
+async function activateProfile(p) {
+    if (R) await closeReader(true)
+    profile = p
+    S.setProfile(p.id)
+    try { localStorage.setItem('jl-profile-active', p.id) } catch {}
+    setWordmark(p.name)
+    showScreen('library')
+    await refreshLibrary()
+    if (p.kluis) runSync()
+}
+
+function renderProfiles({ welcome = false } = {}) {
+    $('#profiles-title').textContent = welcome ? 'Welkom!' : 'Welk leeshoekje?'
+    $('#profiles-sub').textContent = welcome
+        ? 'Maak je eigen leeshoekje, of koppel een leeshoekje dat al online staat.'
+        : 'Kies een leeshoekje om te openen.'
+    $('#profiles-list').innerHTML = profiles.map(p => `<button class="profile-tile" data-id="${esc(p.id)}">
+        <span class="profile-avatar">${esc((p.name || '?').trim()[0]?.toUpperCase() || '?')}</span>
+        <span class="profile-name">${esc(p.name)}</span>
+        ${p.kluis ? '<span class="profile-online">online</span>' : ''}</button>`).join('')
+    showScreen('profiles')
+}
+$('#profiles-list').addEventListener('click', e => {
+    const id = e.target.closest('.profile-tile')?.dataset.id
+    const p = profiles.find(x => x.id === id)
+    if (p) activateProfile(p)
+})
+$('#btn-switch-profile').onclick = () => renderProfiles()
+
+function askName(title, value = '') {
+    return new Promise(resolve => {
+        dialogResolve = resolve
+        const d = openDialog(`<h3>${esc(title)}</h3>
+            <p>Bijvoorbeeld <em>Jaspers leeshoekje</em>. Je kunt het later nog veranderen.</p>
+            <input class="text-input" id="profile-name" maxlength="40" value="${esc(value)}" placeholder="Naam van je leeshoekje">
+            <div class="actions"><button class="btn ghost" data-no>Annuleren</button><button class="btn primary" data-yes>OK</button></div>`)
+        const input = d.querySelector('#profile-name')
+        setTimeout(() => input.focus(), 50)
+        const ok = () => { const v = input.value.trim(); if (v) closeDialog(v) }
+        d.querySelector('[data-no]').onclick = () => closeDialog(null)
+        d.querySelector('[data-yes]').onclick = ok
+        input.onkeydown = e => { if (e.key === 'Enter') ok() }
+    })
+}
+
+async function newProfile() {
+    const name = await askName('Nieuw leeshoekje')
+    if (!name) return
+    // het eerste leeshoekje op een apparaat gebruikt de oorspronkelijke opslag
+    const id = profiles.some(p => p.id === '') ? S.makeId() : ''
+    const p = { id, name }
+    profiles.push(p); saveProfiles(profiles)
+    await activateProfile(p)
+}
+$('#btn-new-profile').onclick = newProfile
+
+async function linkProfile() {
+    if (!Sync.kluisConfigured()) return toast('De online opslag is nog niet ingesteld.', { error: true })
+    const code = await new Promise(resolve => {
+        dialogResolve = resolve
+        const d = openDialog(`<h3>Leeshoekje koppelen</h3>
+            <p>Vul de code in van een leeshoekje dat al online staat. Je vindt die op je andere apparaat onder
+            <em>Over → Online bewaren → Code tonen</em>.</p>
+            <input class="text-input code-input" id="link-code" maxlength="29" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false">
+            <div class="actions"><button class="btn ghost" data-no>Annuleren</button><button class="btn primary" data-yes>Koppelen</button></div>`)
+        const input = d.querySelector('#link-code')
+        setTimeout(() => input.focus(), 50)
+        input.oninput = () => { const pos = input.value.length; input.value = Sync.normalizeCode(input.value); input.setSelectionRange(pos + 1, pos + 1) }
+        d.querySelector('[data-no]').onclick = () => closeDialog(null)
+        d.querySelector('[data-yes]').onclick = () => closeDialog(Sync.normalizeCode(input.value))
+    })
+    if (!code) return
+    if (!Sync.validCode(code)) return toast('Die code klopt niet. Een code bestaat uit 5 groepjes van 4 tekens.', { error: true, ms: 5000 })
+    if (profiles.some(p => p.kluis === code)) return toast('Dat leeshoekje staat al op dit apparaat.')
+    try {
+        toast('Code controleren…', { ms: 30000 })
+        await Sync.checkKluis(code)
+        const remote = await Sync.remoteName(code)
+        hideToast()
+        const name = remote || await askName('Hoe heet dit leeshoekje?')
+        if (!name) return
+        const id = profiles.some(p => p.id === '') ? S.makeId() : ''
+        const p = { id, name, kluis: code }
+        profiles.push(p); saveProfiles(profiles)
+        await activateProfile(p)
+        toast(`${name} is gekoppeld. Je boeken komen eraan.`, { ms: 4000 })
+    } catch (e) {
+        hideToast()
+        toast(e.status === 404 ? 'Deze code is onbekend.' : e.message || 'Koppelen lukte niet.', { error: true, ms: 5000 })
+    }
+}
+$('#btn-link-profile').onclick = linkProfile
+
+// ---------- synchroniseren ----------
+let syncTimer = null
+function syncSoon(ms = 8000) {
+    if (!profile?.kluis) return
+    clearTimeout(syncTimer)
+    syncTimer = setTimeout(runSync, ms)
+}
+async function runSync({ manual = false } = {}) {
+    if (!profile?.kluis || !Sync.kluisConfigured()) return
+    const p = profile
+    try {
+        const r = await Sync.sync(p.kluis, { name: p.name, onProgress: manual ? msg => toast(msg, { ms: 60000 }) : null })
+        if (profile !== p) return
+        lastSync = Date.now(); syncError = ''
+        if (manual) hideToast()
+        if (r.added || r.removed) {
+            if ($('#library').classList.contains('active')) refreshLibrary()
+        }
+        if (r.tooBig.length) toast(`Te groot om online te bewaren: ${r.tooBig.join(', ')}`, { ms: 6000 })
+        else if (manual) toast('Alles is bijgewerkt')
+    } catch (e) {
+        syncError = e.message
+        if (manual) toast(e.message, { error: true, ms: 5000 })
+        else console.warn('synchroniseren', e)
+    }
+    updateOnlineStatus()
+}
+S.changes.addEventListener('change', () => syncSoon())
+setInterval(() => { if (document.visibilityState === 'visible') runSync() }, 120000)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(800) })
+window.addEventListener('online', () => syncSoon(1000))
+
+const fmtTime = t => new Date(t).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
+function onlineStatusText() {
+    if (syncError) return `Bijwerken lukte niet: ${syncError}`
+    return lastSync ? `Bijgewerkt om ${fmtTime(lastSync)}` : 'Bezig met bijwerken…'
+}
+function updateOnlineStatus() {
+    const el = document.querySelector('[data-online-status]')
+    if (el) el.textContent = onlineStatusText()
+}
+
+function onlineBlockHTML() {
+    if (!Sync.kluisConfigured()) return ''
+    if (!profile?.kluis) return `<div class="info-block"><strong>Online bewaren</strong>
+        Zet dit leeshoekje online, dan staan je boeken, leesplek, markeringen en bladwijzers op al je apparaten.
+        Zo voeg je een boek toe op je tablet en luister je het op je pc. Alleen wie de code heeft, kan erbij.
+        <div class="backup-btns"><button class="btn primary" data-online-on>Online zetten</button>
+        <button class="btn ghost" data-switch>Ander leeshoekje</button></div></div>`
+    return `<div class="info-block"><strong>✓ Online bewaard</strong>
+        Dit leeshoekje staat op al je gekoppelde apparaten.
+        <span style="display:block;color:var(--muted);font-size:.85rem;margin-top:6px" data-online-status>${esc(onlineStatusText())}</span>
+        <div class="backup-btns"><button class="btn ghost" data-sync-now>Nu bijwerken</button>
+        <button class="btn ghost" data-show-code>Code tonen</button>
+        <button class="btn ghost" data-switch>Ander leeshoekje</button>
+        <button class="txt-btn" data-online-off>Loskoppelen</button></div></div>`
+}
+
+function wireOnlineBlock(d) {
+    d.querySelector('[data-switch]')?.addEventListener('click', () => { closeDialog(); renderProfiles() })
+    d.querySelector('[data-sync-now]')?.addEventListener('click', () => runSync({ manual: true }))
+    d.querySelector('[data-show-code]')?.addEventListener('click', () => showCode(profile.kluis))
+    d.querySelector('[data-online-on]')?.addEventListener('click', goOnline)
+    d.querySelector('[data-online-off]')?.addEventListener('click', async () => {
+        closeDialog()
+        const ok = await confirmDialog('Loskoppelen?',
+            'Dit apparaat werkt dan niet meer bij met de online kluis. Je boeken blijven hier staan, en online blijft alles bewaard voor je andere apparaten. Boeken die nog niet op dit apparaat gedownload waren, verdwijnen hier.',
+            'Loskoppelen', true)
+        if (!ok) return
+        const cloudOnly = (await S.getAllBooks()).filter(b => b.storedIn === 'cloud')
+        await S.quietly(async () => { for (const b of cloudOnly) await S.deleteBook(b) })
+        delete profile.kluis; saveProfiles(profiles); setWordmark(profile.name)
+        refreshLibrary()
+    })
+}
+
+function showCode(code) {
+    const d = openDialog(`<h3>Code van ${esc(profile.name)}</h3>
+        <p>Met deze code koppel je een ander apparaat, zoals je pc: open daar de app, kies
+        <em>Ik heb al een code</em> en vul hem in. Bewaar de code goed en deel hem alleen met wie bij dit leeshoekje mag.</p>
+        <div class="code-box">${esc(code)}</div>
+        <div class="actions"><button class="btn ghost" data-copy>Kopieer</button><button class="btn primary" data-ok>Klaar</button></div>`)
+    d.querySelector('[data-ok]').onclick = () => closeDialog()
+    d.querySelector('[data-copy]').onclick = async () => {
+        try { await navigator.clipboard.writeText(code); toast('Code gekopieerd') } catch { toast('Kopiëren lukte niet; schrijf de code over.') }
+    }
+}
+
+async function goOnline() {
+    closeDialog()
+    const invite = await new Promise(resolve => {
+        dialogResolve = resolve
+        const d = openDialog(`<h3>Online zetten</h3>
+            <p>Vul de uitnodigingscode in. Die heb je zelf ingesteld in Cloudflare (het geheim <em>UITNODIGING</em>);
+            zo kan niemand anders je online opslag gebruiken. Daarna krijg je een eigen code voor dit leeshoekje.</p>
+            <input class="text-input" id="invite" type="password" autocomplete="off" placeholder="Uitnodigingscode">
+            <div class="actions"><button class="btn ghost" data-no>Annuleren</button><button class="btn primary" data-yes>Online zetten</button></div>`)
+        const input = d.querySelector('#invite')
+        setTimeout(() => input.focus(), 50)
+        d.querySelector('[data-no]').onclick = () => closeDialog(null)
+        d.querySelector('[data-yes]').onclick = () => closeDialog(input.value.trim())
+    })
+    if (!invite) return
+    const code = Sync.newCode()
+    try {
+        toast('Online zetten…', { ms: 60000 })
+        await Sync.createKluis(code, invite)
+        profile.kluis = code; saveProfiles(profiles); setWordmark(profile.name)
+        await runSync({ manual: true })
+        showCode(code)
+    } catch (e) {
+        hideToast()
+        toast(e.status === 403 ? 'De uitnodigingscode klopt niet.' : e.message || 'Online zetten lukte niet.', { error: true, ms: 5000 })
     }
 }
 
@@ -604,6 +833,16 @@ async function openReader(id) {
 
     let book
     try {
+        if (meta.storedIn === 'cloud') {
+            if (!profile?.kluis) throw new FriendlyError('Dit boek staat online, maar dit leeshoekje is niet meer gekoppeld.')
+            toast('Boek ophalen…', { ms: 600000 })
+            try {
+                Object.assign(meta, await Sync.downloadBook(profile.kluis, meta, f => toast(`Boek ophalen… ${Math.round(f * 100)}%`, { ms: 600000 })))
+            } catch (e) {
+                throw new FriendlyError(e instanceof Sync.KluisError ? `Ophalen lukte niet: ${e.message}` : 'Ophalen lukte niet.')
+            }
+            hideToast()
+        }
         const file = await S.loadFile(meta)
         book = await openBookFile(file)
     } catch (e) {
@@ -677,6 +916,7 @@ async function closeReader(silent = false) {
     if (!silent) {
         showScreen('library')
         refreshLibrary()
+        syncSoon(500)
     }
 }
 
@@ -1418,7 +1658,14 @@ async function setupUpdates() {
 async function start() {
     applyAppTheme()
     $('#formats-empty').textContent = `Ondersteund: ${SUPPORTED_LIST}.`
-    await refreshLibrary()
+    if (!profiles.length && await S.hasAnyData()) {
+        // bestaand apparaat van voor de leeshoekjes: de boeken die er staan worden het eerste leeshoekje
+        profiles = [{ id: '', name: 'Jaspers leeshoekje' }]
+        saveProfiles(profiles)
+    }
+    if (!profiles.length) renderProfiles({ welcome: true })
+    else if (profiles.length === 1) await activateProfile(profiles[0])
+    else renderProfiles()
     if (history.state) history.replaceState(null, '')
     checkInbox()
     Piper.cleanupRetired(settings, saveSettings)

@@ -1,7 +1,7 @@
 {
-  "name": "Jaspers leeshoekje",
+  "name": "Leeshoekje",
   "short_name": "Leeshoekje",
-  "description": "Jaspers eigen e-reader. Boeken blijven op het apparaat.",
+  "description": "Je eigen e-reader. Boeken blijven van jou.",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",

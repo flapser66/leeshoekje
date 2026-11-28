@@ -22,6 +22,19 @@ Een eigen e-reader die in de browser draait en die je als app op je tablet zet (
 - Werkt offline zodra hij één keer geladen is
 - Android: boeken via **Delen → Leeshoekje** naar de app sturen (als de app geïnstalleerd is)
 
+## Meerdere leeshoekjes en online bewaren
+- **Leeshoekjes:** op één apparaat kunnen meerdere leeshoekjes staan, elk met een eigen boekenkast. Bij het opstarten kies je welk leeshoekje je opent. Tik op het logo linksboven om te wisselen of een nieuw leeshoekje te maken.
+- **Online bewaren:** zet een leeshoekje online (*Over → Online bewaren*), dan staan de boeken, leesplek, markeringen en bladwijzers op al je apparaten. Op een ander apparaat kies je *Ik heb al een code* en vul je de code van het leeshoekje in. Boeken die alleen online staan, krijgen een wolkje en worden gedownload zodra je ze opent.
+- De boeken staan dan in jouw eigen Cloudflare-opslag. Alleen wie de code van een leeshoekje heeft, kan erbij. Een nieuw leeshoekje online zetten kan alleen met de uitnodigingscode die je zelf in Cloudflare instelt.
+
+### De online kluis instellen (eenmalig, in Cloudflare)
+1. Ga naar [dash.cloudflare.com](https://dash.cloudflare.com) → **R2 Object Storage**. Zet R2 aan als dat nog niet is gebeurd (Cloudflare vraagt daarbij om een betaalmethode; tot 10 GB opslag is het gratis, en de kluis houdt zelf maximaal 4 GB per leeshoekje aan). Maak een bucket met de naam `leeshoekje-kluis`.
+2. Ga naar **Workers & Pages → Create → Worker**. Noem hem `leeshoekje-kluis` en kies **Deploy**.
+3. Kies **Edit code**, vervang alles door de inhoud van [`worker/kluis.js`](worker/kluis.js) en kies **Deploy**.
+4. Ga bij de worker naar **Settings → Bindings → Add → R2 bucket**. Variabelenaam: `BOEKEN`, bucket: `leeshoekje-kluis`.
+5. Ga naar **Settings → Variables and Secrets → Add**. Type: **Secret**, naam: `UITNODIGING`, waarde: een eigen, lang wachtwoord. Dit is de uitnodigingscode die de app vraagt bij *Online zetten*.
+6. Controleer dat het adres van de worker `https://leeshoekje-kluis.flapser66.workers.dev` is. Anders: zet het juiste adres in [`js/config.js`](js/config.js) bij `KLUIS_URL`.
+
 ## Formaten
 EPUB, Kobo EPUB (kepub), MOBI, AZW, AZW3, FB2, FBZ, CBZ, PDF, TXT, Markdown, HTML, DOCX, ODT, RTF en afbeeldingen.
 

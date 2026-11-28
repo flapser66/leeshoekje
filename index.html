@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Jaspers leeshoekje</title>
+<title>Leeshoekje</title>
 <meta name="description" content="Jaspers eigen e-reader. Boeken blijven op het apparaat.">
 <meta name="theme-color" content="#14213d">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,13 +20,30 @@
 </head>
 <body>
 
+<!-- ============ KIES EEN LEESHOEKJE ============ -->
+<section id="profiles" class="screen" aria-label="Kies een leeshoekje">
+  <div class="profiles-wrap">
+    <img src="icons/logo.svg" alt="" class="profiles-logo">
+    <h1 class="profiles-title" id="profiles-title">Welk leeshoekje?</h1>
+    <p class="profiles-sub" id="profiles-sub">Kies een leeshoekje om te openen.</p>
+    <div class="profiles-list" id="profiles-list"></div>
+    <div class="profiles-actions">
+      <button class="btn primary" id="btn-new-profile"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Nieuw leeshoekje</span></button>
+      <button class="btn ghost" id="btn-link-profile">Ik heb al een code</button>
+    </div>
+  </div>
+</section>
+
 <!-- ============ BOEKENKAST ============ -->
-<section id="library" class="screen active" aria-label="Boekenkast">
+<section id="library" class="screen" aria-label="Boekenkast">
   <header class="lib-header">
     <div class="brand">
-      <img src="icons/logo.svg" alt="" class="brand-logo">
+      <button class="brand-switch" id="btn-switch-profile" aria-label="Ander leeshoekje kiezen" title="Ander leeshoekje kiezen">
+        <img src="icons/logo.svg" alt="" class="brand-logo">
+        <span class="brand-sync" id="brand-sync" hidden title="Staat online"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z"/></svg></span>
+      </button>
       <div>
-        <h1 class="wordmark"><span class="wm-small">Jaspers</span> <em>leeshoekje</em></h1>
+        <h1 class="wordmark" id="wordmark"><span class="wm-small">Jaspers</span> <em>leeshoekje</em></h1>
         <p id="greeting" class="greeting">Welkom</p>
       </div>
     </div>

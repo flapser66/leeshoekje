@@ -3,9 +3,27 @@
 //   Lukt dat niet (oudere browser), dan in IndexedDB.
 // - Gegevens over boeken, markeringen en bladwijzers: IndexedDB.
 
-const DB_NAME = 'jasper-leest'
-const DB_VERSION = 1
+// Meerdere leeshoekjes per apparaat: elk heeft een eigen database en een eigen map met boeken.
+// Het eerste (oorspronkelijke) leeshoekje heeft id '' en gebruikt de oude namen, zodat bestaande
+// boeken gewoon blijven staan.
+let PROFILE = ''
+const dbName = () => PROFILE ? `jasper-leest-${PROFILE}` : 'jasper-leest'
+const dirName = () => PROFILE ? `Boeken-${PROFILE}` : 'Boeken'
+const DB_VERSION = 2
 let dbPromise
+export const setProfile = id => {
+    if (id === PROFILE && dbPromise) return
+    try { dbPromise?.then(db => db.close()) } catch {}
+    PROFILE = id || ''
+    dbPromise = null
+}
+export const currentProfile = () => PROFILE
+
+// Wijzigingen melden (voor het synchroniseren); tijdens het binnenhalen van online wijzigingen stil
+export const changes = new EventTarget()
+let silent = 0
+export async function quietly(fn) { silent++; try { return await fn() } finally { silent-- } }
+const changed = what => { if (!silent) changes.dispatchEvent(new CustomEvent('change', { detail: what })) }
 
 const req = r => new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result)
@@ -13,7 +31,7 @@ const req = r => new Promise((resolve, reject) => {
 })
 
 const openDB = () => dbPromise ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB_NAME, DB_VERSION)
+    const r = indexedDB.open(dbName(), DB_VERSION)
     r.onupgradeneeded = () => {
         const db = r.result
         if (!db.objectStoreNames.contains('books')) db.createObjectStore('books', { keyPath: 'id' })
@@ -22,6 +40,8 @@ const openDB = () => dbPromise ??= new Promise((resolve, reject) => {
             const notes = db.createObjectStore('notes', { keyPath: 'id' })
             notes.createIndex('bookId', 'bookId')
         }
+        // verwijderde boeken en markeringen onthouden, zodat ze ook op andere apparaten verdwijnen
+        if (!db.objectStoreNames.contains('tombstones')) db.createObjectStore('tombstones', { keyPath: 'id' })
     }
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => reject(r.error)
@@ -36,19 +56,25 @@ export const makeId = () =>
 // ---- boeken ----
 export const getAllBooks = async () => req((await store('books')).getAll())
 export const getBook = async id => req((await store('books')).get(id))
-export const putBook = async book => req((await store('books', 'readwrite')).put(book))
-export const updateBook = async (id, changes) => {
+export const putBook = async (book, { local = false } = {}) => {
+    if (!local && !silent) book.updatedAt = Date.now()
+    const r = await req((await store('books', 'readwrite')).put(book))
+    if (!local) changed('book')
+    return r
+}
+// local: alleen iets dat op dit apparaat hoort (zoals waar het bestand staat); telt niet als wijziging
+export const updateBook = async (id, changes, opts) => {
     const book = await getBook(id)
     if (!book) return
     Object.assign(book, changes)
-    await putBook(book)
+    await putBook(book, opts)
     return book
 }
 
 // ---- bestanden ----
 const booksDir = async () => {
     const root = await navigator.storage.getDirectory()
-    return root.getDirectoryHandle('Boeken', { create: true })
+    return root.getDirectoryHandle(dirName(), { create: true })
 }
 
 export const saveFile = async (id, file) => {
@@ -92,16 +118,43 @@ const removeFile = async meta => {
 export const deleteBook = async meta => {
     await removeFile(meta)
     await req((await store('books', 'readwrite')).delete(meta.id))
-    for (const n of await getNotes(meta.id)) await deleteNote(n.id)
+    for (const n of await getNotes(meta.id)) await req((await store('notes', 'readwrite')).delete(n.id))
+    if (!silent) await addTombstone(meta.id, 'book')
+    changed('book')
 }
+// alleen het bestand weghalen (het boek blijft in de kast en staat nog online)
+export const removeLocalFile = async meta => removeFile(meta)
+
+// ---- verwijderd ----
+const addTombstone = async (id, kind) => req((await store('tombstones', 'readwrite')).put({ id, kind, at: Date.now() }))
+export const getTombstones = async () => req((await store('tombstones')).getAll())
+export const removeTombstone = async id => req((await store('tombstones', 'readwrite')).delete(id))
 
 // ---- markeringen en bladwijzers ----
 export const getNotes = async bookId =>
     req((await store('notes')).index('bookId').getAll(bookId))
 export const getAllNotes = async () => req((await store('notes')).getAll())
 export const getNote = async id => req((await store('notes')).get(id))
-export const putNote = async note => req((await store('notes', 'readwrite')).put(note))
-export const deleteNote = async id => req((await store('notes', 'readwrite')).delete(id))
+export const putNote = async note => {
+    if (!silent) note.modified = Date.now()
+    const r = await req((await store('notes', 'readwrite')).put(note))
+    changed('note')
+    return r
+}
+export const deleteNote = async id => {
+    await req((await store('notes', 'readwrite')).delete(id))
+    if (!silent) await addTombstone(id, 'note')
+    changed('note')
+}
+
+// Is er in dit leeshoekje al iets bewaard? (om een nieuw apparaat te herkennen)
+export const hasAnyData = async () => {
+    try {
+        const dbs = await indexedDB.databases?.()
+        if (dbs && !dbs.some(d => d.name === dbName())) return false
+        return (await getAllBooks()).length > 0
+    } catch { return false }
+}
 
 // ---- opslagruimte ----
 export const requestPersist = async () => {
