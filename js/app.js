@@ -12,7 +12,7 @@ import { lookup as lookupWord, wordFromSelection, OfflineError } from './diction
 import * as Piper from './piper.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.8.2'
+const APP_VERSION = '1.8.3'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -1419,6 +1419,7 @@ async function start() {
     await refreshLibrary()
     if (history.state) history.replaceState(null, '')
     checkInbox()
+    Piper.cleanupRetired(settings, saveSettings)
     const devHost = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw=1')
     if ('serviceWorker' in navigator && window.isSecureContext && !devHost) setupUpdates()
     setInterval(() => { if ($('#library').classList.contains('active')) $('#greeting').textContent = greeting() }, 60000)

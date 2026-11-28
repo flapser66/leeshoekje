@@ -11,4 +11,4 @@ De stemmodellen zelf staan hier niet in. De app haalt ze bij de eerste keer op v
 [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) en bewaart ze op het apparaat:
 
 - `en_GB-cori-medium`: Piper (MIT), getraind op de Hi-Fi Multi-Speaker English TTS Dataset van NVIDIA (CC BY 4.0)
-- `en_GB-vctk-medium`, spreker 24: Piper (MIT), getraind op het CSTR VCTK Corpus, University of Edinburgh (CC BY 4.0)
+- `en_US-libritts_r-medium`, spreker 533: Piper (MIT), getraind op LibriTTS-R (Koizumi et al., Google; CC BY 4.0), afgeleid van LibriVox-opnames uit het publiek domein

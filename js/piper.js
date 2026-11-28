@@ -10,12 +10,14 @@ export const BUILTIN_VOICES = {
         speaker: null, noiseScale: 0.5, noiseW: 0.333, lengthScale: 1.08,
         credit: 'Stem “Cori”: Piper (MIT), getraind op de Hi-Fi Multi-Speaker English TTS Dataset van NVIDIA (CC BY 4.0)',
     },
-    'en-gb-man': {
-        label: 'Britse man', lang: 'en', model: 'en/en_GB/vctk/medium/en_GB-vctk-medium', size: 77,
-        speaker: 24, noiseScale: 0.55, noiseW: 0.6, lengthScale: 1.03,
-        credit: 'Stem “VCTK spreker 24”: Piper (MIT), getraind op het CSTR VCTK Corpus van de Universiteit van Edinburgh (CC BY 4.0)',
+    'en-us-man': {
+        label: 'Amerikaanse man', lang: 'en', model: 'en/en_US/libritts_r/medium/en_US-libritts_r-medium', size: 79,
+        speaker: 533, noiseScale: 0.5, noiseW: 0.4, lengthScale: 1.06,
+        credit: 'Stem “LibriTTS-R spreker 533”: Piper (MIT), getraind op LibriTTS-R (Koizumi e.a., Google, CC BY 4.0), gebaseerd op LibriVox-opnames uit het publiek domein',
     },
 }
+// Stemmen die eerder ingebouwd waren; hun bestanden worden opgeruimd
+const RETIRED = { 'en-gb-man': 'en/en_GB/vctk/medium/en_GB-vctk-medium' }
 export const builtinFor = lang => Object.entries(BUILTIN_VOICES).filter(([, v]) => v.lang === String(lang || '').toLowerCase().split(/[-_]/)[0])
 export const piperSupported = () => typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && 'caches' in window && typeof AudioContext !== 'undefined'
 
@@ -55,6 +57,22 @@ export async function download(key, onProgress) {
     const base = new URL('../lib/piper/', import.meta.url).href
     await Promise.all(['piper_phonemize.data', 'piper_phonemize.wasm', 'ort-wasm-simd.wasm', 'ort.wasm.min.js', 'piper_phonemize.js']
         .map(f => fetch(base + f).catch(() => null)))
+}
+
+// Oude stemmen opruimen (scheelt opslag) en een oude keuze omzetten
+export async function cleanupRetired(settings, save) {
+    try {
+        const c = await caches.open(CACHE)
+        for (const model of Object.values(RETIRED)) {
+            await c.delete(HF + model + '.onnx'); await c.delete(HF + model + '.onnx.json')
+        }
+        let changed = false
+        for (const [lang, choice] of Object.entries(settings.ttsVoices ?? {})) {
+            const key = String(choice).startsWith('builtin:') ? choice.slice(8) : null
+            if (key && RETIRED[key]) { delete settings.ttsVoices[lang]; changed = true }
+        }
+        if (changed) save()
+    } catch {}
 }
 
 export async function removeVoice(key) {

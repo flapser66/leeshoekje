@@ -57,7 +57,9 @@ function addLinkingGlide(ph) {
 
 function phonemesToIds(phonemes) {
     const map = config.phoneme_id_map
-    if (/^en/.test(config.espeak?.voice ?? '') && map['ʲ']) phonemes = addLinkingGlide(phonemes)
+    // alleen bij nieuwere modellen (Piper 1.5+, herkenbaar aan vowel_clusters): oudere modellen zijn
+    // getraind met dezelfde, oudere klankomzetter als hier, en verwachten dit klankje dus niet
+    if (/^en/.test(config.espeak?.voice ?? '') && config.vowel_clusters && map['ʲ']) phonemes = addLinkingGlide(phonemes)
     const clusters = (config.vowel_clusters ?? []).filter(c => map[c.join('')])
     const maxLen = Math.max(1, ...clusters.map(c => c.length))
     const merged = []
