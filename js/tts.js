@@ -49,7 +49,7 @@ export function voicesReady() {
 const BLOCK = /^(P|LI|H[1-6]|BLOCKQUOTE|DD|DT|TD|TH|PRE|FIGCAPTION|CAPTION|DIV|SECTION|ARTICLE|BODY|TR|HEADER|FOOTER|MAIN|NAV)$/
 const SKIP = 'script, style, rt, rp, noscript, svg, math'
 
-function collectSentences(doc, lang) {
+function collectSentences(doc, lang, max = 320) {
     const win = doc.defaultView
     const blocks = []
     const hidden = new Map()
@@ -79,12 +79,12 @@ function collectSentences(doc, lang) {
     const out = []
     for (const b of blocks) {
         if (!b.text.trim()) continue
-        const pieces = seg
+        const pieces = mergeSegments(b.text, seg
             ? [...seg.segment(b.text)].map(s => ({ start: s.index, end: s.index + s.segment.length }))
-            : [...b.text.matchAll(/[^.!?…]+[.!?…]*["'”’»)]*\s*/g)].map(m => ({ start: m.index, end: m.index + m[0].length }))
+            : [...b.text.matchAll(/[^.!?…]+[.!?…]*["'”’»)]*\s*/g)].map(m => ({ start: m.index, end: m.index + m[0].length })))
         for (const p of pieces) {
             // heel lange zinnen opknippen bij een komma: sommige browsers stoppen anders halverwege
-            for (const part of splitLong(b.text, p.start, p.end)) {
+            for (const part of splitLong(b.text, p.start, p.end, max)) {
                 const text = b.text.slice(part.start, part.end)
                 if (/[\p{L}\p{N}]/u.test(text)) out.push({ block: b, start: part.start, end: part.end, text: text.replace(/\s+/g, ' ').trim() })
             }
@@ -93,17 +93,48 @@ function collectSentences(doc, lang) {
     return out
 }
 
-function splitLong(text, start, end, max = 280) {
-    const parts = []
-    while (end - start > max) {
-        const slice = text.slice(start, start + max)
-        const cut = Math.max(slice.lastIndexOf(', '), slice.lastIndexOf('; '), slice.lastIndexOf(': '), slice.lastIndexOf(' – '))
-        const at = cut > 60 ? start + cut + 1 : (() => { const sp = slice.lastIndexOf(' '); return sp > 60 ? start + sp : start + max })()
-        parts.push({ start, end: at })
-        start = at
+// Afkortingen en voorletters waarna een punt geen einde van de zin is (Engels en Nederlands)
+const ABBREV = /(?:^|[\s("“])(?:Mr|Mrs|Ms|Mx|Dr|Drs|St|Jr|Sr|Prof|Capt|Col|Gen|Lt|Sgt|Rev|Hon|Gov|Sen|Rep|Mt|Ft|No|Nos|Vol|Fig|vs|etc|approx|dept|est|ca|cf|al|e\.g|i\.e|a\.m|p\.m|dhr|mevr|mr|dr|drs|ir|ing|prof|bijv|bv|enz|o\.a|m\.a\.w|d\.w\.z|t\.a\.v|blz|nr|jl|resp|ca|zgn|z\.g\.a\.n|[A-Z])\.\s*$/i
+
+// Stukken die de zin-herkenner te vroeg afknipt weer aan elkaar plakken
+function mergeSegments(text, pieces) {
+    const out = []
+    for (const p of pieces) {
+        const prev = out.at(-1)
+        if (prev) {
+            const prevText = text.slice(prev.start, prev.end)
+            const cur = text.slice(p.start, p.end)
+            const nextStartsLower = /^[\s"'“‘(«—–-]*\p{Ll}/u.test(cur)
+            if (ABBREV.test(prevText) || nextStartsLower || !/[\p{L}\p{N}]/u.test(prevText)) { prev.end = p.end; continue }
+        }
+        out.push({ ...p })
     }
-    parts.push({ start, end })
-    return parts
+    return out
+}
+
+// Heel lange zinnen opknippen (sommige stemmen stoppen anders halverwege), maar alleen bij een
+// leesteken zo dicht mogelijk bij het midden, en nooit zo dat er een los staartje overblijft.
+const MIN_PART = 60
+function splitLong(text, start, end, max = 320) {
+    if (end - start <= max) return [{ start, end }]
+    const mid = (start + end) / 2
+    let best = -1, bestScore = Infinity
+    const re = /[,;:—–…)]\s+|\s[—–-]\s/g
+    re.lastIndex = start
+    for (let m; (m = re.exec(text)) && m.index < end;) {
+        const at = m.index + m[0].length
+        if (at - start < MIN_PART || end - at < MIN_PART) continue
+        const score = Math.abs(at - mid)
+        if (score < bestScore) { bestScore = score; best = at }
+    }
+    if (best < 0) {
+        // geen leesteken: bij de spatie het dichtst bij het midden
+        for (let i = start + MIN_PART; i < end - MIN_PART; i++) {
+            if (text[i] === ' ' && Math.abs(i - mid) < bestScore) { bestScore = Math.abs(i - mid); best = i + 1 }
+        }
+    }
+    if (best < 0) return [{ start, end }]
+    return [...splitLong(text, start, best, max), ...splitLong(text, best, end, max)]
 }
 
 function rangeFor(doc, item) {
@@ -185,7 +216,8 @@ export class ReadAloud {
         if (!c?.doc) return false
         this.doc = c.doc
         this.sectionIndex = c.index
-        this.items = collectSentences(c.doc, this.lang)
+        // de ingebouwde stemmen kunnen lange zinnen in één keer; apparaatstemmen stoppen soms halverwege
+        this.items = collectSentences(c.doc, this.lang, this.builtinKey ? 600 : 320)
         return true
     }
 
