@@ -13,7 +13,7 @@ import * as Piper from './piper.js'
 import * as Sync from './sync.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.9.2'
+const APP_VERSION = '1.9.3'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -533,6 +533,7 @@ async function linkProfile() {
         const id = profiles.some(p => p.id === '') ? S.makeId() : ''
         const p = { id, name, kluis: code }
         profiles.push(p); saveProfiles(profiles)
+        fastSyncUntil = Date.now() + 10 * 60000
         await activateProfile(p)
         toast(`${name} is gekoppeld. Je boeken komen eraan.`, { ms: 4000 })
     } catch (e) {
@@ -553,7 +554,12 @@ async function runSync({ manual = false } = {}) {
     if (!profile?.kluis || !Sync.kluisConfigured()) return
     const p = profile
     try {
-        const r = await Sync.sync(p.kluis, { name: p.name, onProgress: manual ? msg => toast(msg, { ms: 60000 }) : null })
+        const r = await Sync.sync(p.kluis, {
+            name: p.name,
+            onProgress: manual ? msg => toast(msg, { ms: 60000 }) : null,
+            // de boekenkast meteen verversen zodra de lijst binnen is, niet pas na het uploaden
+            onUpdate: r => { if (profile === p && (r.added || r.removed) && $('#library').classList.contains('active')) refreshLibrary() },
+        })
         if (profile !== p) return
         lastSync = Date.now(); syncError = ''
         if (manual) hideToast()
@@ -570,7 +576,13 @@ async function runSync({ manual = false } = {}) {
     updateOnlineStatus()
 }
 S.changes.addEventListener('change', () => syncSoon())
-setInterval(() => { if (document.visibilityState === 'visible') runSync() }, 120000)
+// normaal elke 2 minuten; vlak na koppelen of online zetten elke 15 seconden
+let fastSyncUntil = 0, lastAuto = 0
+setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    const every = Date.now() < fastSyncUntil ? 15000 : 120000
+    if (Date.now() - lastAuto >= every) { lastAuto = Date.now(); runSync() }
+}, 5000)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSoon(800) })
 window.addEventListener('online', () => syncSoon(1000))
 
@@ -650,6 +662,7 @@ async function goOnline() {
         toast('Online zetten…', { ms: 60000 })
         await Sync.createKluis(code, invite)
         profile.kluis = code; saveProfiles(profiles); setWordmark(profile.name)
+        fastSyncUntil = Date.now() + 10 * 60000
         await runSync({ manual: true })
         showCode(code)
     } catch (e) {
@@ -839,7 +852,9 @@ async function openReader(id) {
             try {
                 Object.assign(meta, await Sync.downloadBook(profile.kluis, meta, f => toast(`Boek ophalen… ${Math.round(f * 100)}%`, { ms: 600000 })))
             } catch (e) {
-                throw new FriendlyError(e instanceof Sync.KluisError ? `Ophalen lukte niet: ${e.message}` : 'Ophalen lukte niet.')
+                throw new FriendlyError(e?.status === 404
+                    ? 'Dit boek wordt nog online gezet vanaf je andere apparaat. Laat de app daar openstaan en probeer het zo nog eens.'
+                    : e instanceof Sync.KluisError ? `Ophalen lukte niet: ${e.message}` : 'Ophalen lukte niet.')
             }
             hideToast()
         }

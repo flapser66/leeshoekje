@@ -68,7 +68,7 @@ export function sync(code, opts) {
     return running
 }
 
-async function syncOnce(code, { onProgress, name } = {}) {
+async function syncOnce(code, { onProgress, onUpdate, name } = {}) {
     for (let attempt = 0; attempt < 4; attempt++) {
         const res = await call(code, '/staat')
         const etag = res.headers.get('ETag') || '"leeg"'
@@ -100,33 +100,18 @@ async function syncOnce(code, { onProgress, name } = {}) {
             notes[id] = newest
         }
 
-        // ontbrekende bestanden uploaden (voordat het overzicht zegt dat ze er zijn)
-        const uploads = Object.values(books).filter(b => !b.cloudFile && localBooks[b.id] && localBooks[b.id].storedIn !== 'cloud')
-        for (const [i, b] of uploads.entries()) {
-            onProgress?.(`Boek online zetten (${i + 1} van ${uploads.length})…`)
-            let file
-            try { file = await S.loadFile(localBooks[b.id]) } catch { continue }
-            try {
-                await call(code, `/boek/${b.id}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } })
-                b.cloudFile = true
-                report.uploaded++
-            } catch (e) {
-                if (e.status === 413 || e.status === 507) report.tooBig.push(b.title)
-                else throw e
-            }
-        }
-
-        // samengevoegd overzicht terugzetten; als iemand anders net iets veranderde: opnieuw
+        // 1. eerst het overzicht online zetten, zodat andere apparaten de boeken meteen zien
         const state = { version: 1, name: name || remote.name || '', books, notes, deleted: prune(deleted), updated: Date.now() }
         report.name = state.name
+        let tag
         try {
-            await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': etag } })
+            tag = (await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': etag } })).headers.get('ETag')
         } catch (e) {
             if (e.status === 412) continue
             throw e
         }
 
-        // dit apparaat bijwerken
+        // 2. dit apparaat bijwerken
         await S.quietly(async () => {
             for (const [id, b] of Object.entries(books)) {
                 const l = localBooks[id]
@@ -143,6 +128,33 @@ async function syncOnce(code, { onProgress, name } = {}) {
             for (const id of Object.keys(localNotes)) if (!notes[id]) await S.deleteNote(id)
             for (const id of Object.keys(tomb)) await S.removeTombstone(id)
         })
+        onUpdate?.(report)
+
+        // 3. ontbrekende bestanden uploaden; na elk boek het overzicht bijwerken
+        const uploads = Object.values(books).filter(b => !b.cloudFile && localBooks[b.id] && localBooks[b.id].storedIn !== 'cloud')
+        for (const [i, b] of uploads.entries()) {
+            onProgress?.(`Boek online zetten (${i + 1} van ${uploads.length})…`)
+            let file
+            try { file = await S.loadFile(localBooks[b.id]) } catch { continue }
+            try {
+                await call(code, `/boek/${b.id}`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } })
+            } catch (e) {
+                if (e.status === 413 || e.status === 507) { report.tooBig.push(b.title); continue }
+                throw e
+            }
+            b.cloudFile = true
+            report.uploaded++
+            await S.quietly(() => S.updateBook(b.id, { cloudFile: true }, { local: true }))
+            state.updated = Date.now()
+            try {
+                tag = (await call(code, '/staat', { method: 'PUT', body: JSON.stringify(state), headers: { 'Content-Type': 'application/json', 'If-Match': tag } })).headers.get('ETag')
+            } catch (e) {
+                // iemand anders veranderde intussen iets: de volgende ronde voegt alles weer samen
+                if (e.status === 412) { again = true; break }
+                throw e
+            }
+        }
+
         // bestanden van verwijderde boeken online opruimen
         for (const id of Object.keys(deleted)) {
             if ((rBooks[id]?.cloudFile || localBooks[id]?.cloudFile) && !books[id])
