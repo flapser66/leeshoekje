@@ -21,7 +21,7 @@ function phonemize(text, voice) {
             print: data => {
                 if (done) return
                 done = true
-                try { resolve(JSON.parse(data).phoneme_ids) } catch (e) { reject(e) }
+                try { resolve(JSON.parse(data).phonemes) } catch (e) { reject(e) }
             },
             printErr: msg => { if (!done && /error/i.test(msg)) { done = true; reject(new Error(msg)) } },
             locateFile: url => BASE + (url.endsWith('.wasm') ? 'piper_phonemize.wasm' : url.endsWith('.data') ? 'piper_phonemize.data' : url),
@@ -30,6 +30,51 @@ function phonemize(text, voice) {
             if (!done) setTimeout(() => { if (!done) { done = true; reject(new Error('geen klanken')) } }, 5000)
         }, reject)
     })
+}
+
+// Klanken → nummers voor het model, zoals Piper zelf het doet: tweeklanken die het model als één klank
+// kent (a+ɪ → aɪ, enzovoort, uit "vowel_clusters") eerst samenvoegen. De oudere klankomzetter doet dat
+// niet; zonder deze stap spreekt de stem woorden als "I", "by" en "go" verkeerd uit.
+// Nieuwere espeak-ng-versies (waarmee de stemmen getraind zijn) zetten in het Engels een zacht
+// overgangsklankje "ʲ" na een woord op iː of ɪ als het volgende woord met een klinker begint
+// (she‿opened, the‿end). De ingebouwde, oudere klankomzetter doet dat niet; hier vullen we het aan.
+const VOWELS = new Set([...'aæɐɑɒɔəɚɛɜeiɪoʊuʌyɘɵœø'])
+const STRESS = new Set(['ˈ', 'ˌ'])
+function addLinkingGlide(ph) {
+    const out = []
+    for (let i = 0; i < ph.length; i++) {
+        if (ph[i] === ' ' && out.length && out.at(-1) !== 'ʲ') {
+            const last = out.at(-1), before = out.at(-2)
+            const endsWithI = last === 'ɪ' || (last === 'ː' && before === 'i')
+            let j = i + 1
+            while (STRESS.has(ph[j])) j++
+            if (endsWithI && VOWELS.has(ph[j])) out.push('ʲ')
+        }
+        out.push(ph[i])
+    }
+    return out
+}
+
+function phonemesToIds(phonemes) {
+    const map = config.phoneme_id_map
+    if (/^en/.test(config.espeak?.voice ?? '') && map['ʲ']) phonemes = addLinkingGlide(phonemes)
+    const clusters = (config.vowel_clusters ?? []).filter(c => map[c.join('')])
+    const maxLen = Math.max(1, ...clusters.map(c => c.length))
+    const merged = []
+    for (let i = 0; i < phonemes.length;) {
+        let hit = null
+        for (let n = Math.min(maxLen, phonemes.length - i); n > 1 && !hit; n--) {
+            const cand = phonemes.slice(i, i + n)
+            if (clusters.some(c => c.length === n && c.every((x, k) => x === cand[k]))) hit = cand
+        }
+        if (hit) { merged.push(hit.join('')); i += hit.length }
+        else { merged.push(phonemes[i]); i++ }
+    }
+    const pad = map._ ?? [0]
+    const ids = [...(map['^'] ?? [1]), ...pad]
+    for (const p of merged) if (map[p]) ids.push(...map[p], ...pad)
+    ids.push(...(map.$ ?? [2]))
+    return ids
 }
 
 self.onmessage = async ({ data: msg }) => {
@@ -41,7 +86,8 @@ self.onmessage = async ({ data: msg }) => {
             self.postMessage({ id, ok: true })
         } else if (msg.type === 'synth') {
             if (!session) throw new Error('stem niet geladen')
-            const ids = await phonemize(msg.text, config.espeak.voice)
+            const ids = phonemesToIds(await phonemize(msg.text, config.espeak.voice))
+            if (msg.debug) self.postMessage({ id: -1, ids })
             const feeds = {
                 input: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
                 input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)])),

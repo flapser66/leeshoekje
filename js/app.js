@@ -12,7 +12,7 @@ import { lookup as lookupWord, wordFromSelection, OfflineError } from './diction
 import * as Piper from './piper.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.8.0'
+const APP_VERSION = '1.8.1'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
