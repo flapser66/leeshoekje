@@ -577,3 +577,23 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
   #profiles .btn.primary span { display: inline; }
   #profiles .btn.primary { padding: 11px 18px; }
 }
+
+/* ---------- voorleesknoppen ---------- */
+.tts-pill { width: auto; height: 38px; padding: 0 12px 0 9px; gap: 6px; display: inline-flex; align-items: center;
+  border: 1.5px solid var(--r-line); border-radius: 999px; color: inherit; font: inherit; font-size: .88rem; font-weight: 600; }
+.tts-pill.on { background: var(--copper); border-color: var(--copper); color: #fff; }
+.tts-pill.on svg { fill: none; stroke: #fff; }
+.tts-pill[hidden] { display: none; }
+@media (max-width: 560px) { .tts-pill span { display: none; } .tts-pill { padding: 0 9px; } }
+/* vaste knop onderaan de leespagina; weg zodra er wordt voorgelezen of de balken open zijn */
+.tts-quick {
+  position: absolute; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 26px);
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px 8px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--r-line); background: var(--r-bar); color: var(--r-fg); font: inherit; font-size: .88rem; font-weight: 600;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 4px 14px rgba(0,0,0,.12);
+  opacity: .82; transition: opacity .2s ease;
+}
+.tts-quick:hover, .tts-quick:active { opacity: 1; }
+.tts-quick svg { width: 19px; height: 19px; }
+.tts-quick[hidden], #reader.tts .tts-quick, #reader.bars .tts-quick { display: none; }
+#reader[data-theme="eink"] .tts-quick { backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; opacity: 1; }

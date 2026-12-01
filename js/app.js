@@ -13,7 +13,7 @@ import * as Piper from './piper.js'
 import * as Sync from './sync.js'
 import { ReadAloud, ttsSupported, voicesFor, voicesReady, sampleVoice, voiceScore } from './tts.js'
 
-const APP_VERSION = '1.9.4'
+const APP_VERSION = '1.9.5'
 const $ = s => document.querySelector(s)
 const $$ = s => [...document.querySelectorAll(s)]
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -228,6 +228,7 @@ async function bookMenu(id) {
         </div>
         <div class="menu-list">
             <button data-a="read">📖&nbsp; ${b.lastRead ? 'Verder lezen' : 'Beginnen met lezen'}</button>
+            ${['PDF', 'Strip (CBZ)', 'Afbeelding'].includes(b.format) ? '' : '<button data-a="listen">🔊&nbsp; Voorlezen</button>'}
             <button data-a="done">${isDone(b) ? '↺&nbsp; Markeer als niet uitgelezen' : '✓&nbsp; Markeer als uitgelezen'}</button>
             ${b.lastRead ? '<button data-a="restart">⏮&nbsp; Opnieuw beginnen</button>' : ''}
             <button data-a="save">⤓&nbsp; Kopie van het bestand opslaan</button>
@@ -237,6 +238,13 @@ async function bookMenu(id) {
         const a = e.target.closest('button')?.dataset.a
         if (!a) return
         if (a === 'read') { closeDialog(); openReader(id) }
+        if (a === 'listen') {
+            Piper.unlockAudio() // geluid mag alleen starten na een tik
+            closeDialog()
+            await openReader(id)
+            for (let i = 0; i < 20 && R?.meta.id === id && !R.loc; i++) await new Promise(r => setTimeout(r, 150))
+            if (R?.meta.id === id && !R.fixed) startReadAloud()
+        }
         if (a === 'done') {
             const done = !isDone(b)
             await S.updateBook(id, { finished: done, progress: done ? Math.max(b.progress, 1) : Math.min(b.progress, 0.99) })
@@ -888,6 +896,7 @@ async function openReader(id) {
     if (R?.view !== view) return
     R.fixed = !!view.isFixedLayout
     $('#r-btn-tts').hidden = R.fixed || !ttsSupported()
+    $('#r-tts-quick').hidden = R.fixed || !ttsSupported()
     applyReaderSettings()
     buildTOC()
     renderNoteLists()
@@ -1031,6 +1040,7 @@ async function startReadAloud() {
     if (!await R.tts.start()) toast('Voorlezen lukt hier niet.', { error: true })
 }
 $('#r-btn-tts').onclick = () => { Piper.unlockAudio(); R?.tts?.active ? R.tts.toggle() : startReadAloud() }
+$('#r-tts-quick').onclick = e => { e.stopPropagation(); Piper.unlockAudio(); startReadAloud() }
 $('#tts-bar').addEventListener('click', e => {
     const act = e.target.closest('button')?.dataset.tts
     if (!act || !R?.tts) return

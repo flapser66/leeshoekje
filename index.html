@@ -160,8 +160,9 @@
     <button class="icon-btn" id="r-btn-bookmark" aria-label="Bladwijzer">
       <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
     </button>
-    <button class="icon-btn" id="r-btn-tts" aria-label="Voorlezen" title="Voorlezen">
+    <button class="icon-btn tts-pill" id="r-btn-tts" aria-label="Voorlezen" title="Voorlezen">
       <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+      <span>Voorlezen</span>
     </button>
     <button class="icon-btn" id="r-btn-style" aria-label="Lettertype en weergave">
       <span class="aa">Aa</span>
@@ -284,6 +285,12 @@
       <input type="range" id="set-dim" min="0" max="70" step="5">
     </div>
   </div>
+
+  <!-- Vaste voorleesknop op de leespagina: één tik en het boek wordt voorgelezen -->
+  <button class="tts-quick" id="r-tts-quick" aria-label="Voorlezen" hidden>
+    <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+    <span>Voorlezen</span>
+  </button>
 
   <!-- Selectie-menu -->
   <div class="tts-bar" id="tts-bar" hidden>
